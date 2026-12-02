@@ -1,0 +1,94 @@
+import { type Ref } from 'react';
+
+import { type Book, type Highlight } from '@/db/schema';
+
+import { type ReaderPosition } from '../services/progress-math.ts';
+import { type Typography } from '../store/reader-prefs.ts';
+import { type ReaderTheme } from '../theme/reader-themes.ts';
+
+export type InitialPosition = {
+  page: number;
+  cfi?: string | null;
+} | null;
+
+export type TocItem = {
+  id: string;
+  label: string;
+  depth: number;
+  /** Destino: página (PDF/TXT) o href de capítulo (EPUB). */
+  page?: number;
+  href?: string;
+};
+
+export type SearchHit = {
+  id: string;
+  excerpt: string;
+  page?: number;
+  cfi?: string;
+  /** Rango del término dentro de `excerpt`, para resaltarlo. */
+  matchStart?: number;
+  matchLength?: number;
+};
+
+/** Texto seleccionado por el usuario (para subrayar o guardar como cita). */
+export type TextSelection = { text: string; cfiRange: string | null; page: number | null };
+
+/** Qué herramientas admite cada motor (la UI oculta lo que no aplica). */
+export type EngineCapabilities = {
+  toc: boolean;
+  search: boolean;
+  speech: boolean;
+  /** Subrayado dibujado sobre el texto (EPUB). En PDF se guarda como cita sin dibujar. */
+  drawHighlights: boolean;
+  selection: boolean;
+  typography: boolean;
+};
+
+export const CAPABILITIES: Record<Book['format'], EngineCapabilities> = {
+  epub: { toc: true, search: true, speech: true, drawHighlights: true, selection: true, typography: true },
+  pdf: { toc: true, search: false, speech: false, drawHighlights: false, selection: true, typography: false },
+  txt: { toc: true, search: true, speech: true, drawHighlights: false, selection: false, typography: true },
+  cbz: { toc: false, search: false, speech: false, drawHighlights: false, selection: false, typography: false },
+  mobi: { toc: false, search: false, speech: false, drawHighlights: false, selection: false, typography: false },
+};
+
+/** Control imperativo del motor desde el menú (índice, búsqueda, TTS, deslizador…). */
+export type ReaderEngineHandle = {
+  goToPage: (page: number) => void;
+  goToTocItem: (item: TocItem) => void;
+  goToSearchHit: (hit: SearchHit) => void;
+  goToAnnotation: (a: { page: number | null; cfi: string | null }) => void;
+  search?: (query: string) => Promise<SearchHit[]>;
+  /**
+   * Fuente de texto para TTS, por bloques: `startSpeech` devuelve el texto desde la
+   * posición actual y `nextSpeech` avanza la vista al siguiente bloque y devuelve su texto
+   * (null al final del libro).
+   */
+  startSpeech?: () => Promise<string | null>;
+  nextSpeech?: () => Promise<string | null>;
+  /** Dibuja o quita un subrayado (EPUB). */
+  showHighlight?: (h: Highlight) => void;
+  hideHighlight?: (h: Highlight) => void;
+  clearSelection?: () => void;
+};
+
+/** Contrato común de los motores de lectura (PDF, EPUB, TXT, CBZ). */
+export type ReaderEngineProps = {
+  book: Book;
+  /** URI legible por el motor (file:// para PDF/EPUB; la original para TXT/CBZ). */
+  uri: string;
+  initial: InitialPosition;
+  theme: ReaderTheme;
+  typography: Typography;
+  /** Subrayados existentes al abrir (EPUB los dibuja). */
+  initialHighlights: Highlight[];
+  /** Cada cambio de página/posición. El lector lo pasa al auto-guardado. */
+  onPosition: (pos: ReaderPosition) => void;
+  onToc: (items: TocItem[]) => void;
+  onSelection: (sel: TextSelection | null) => void;
+  onPressHighlight: (highlightId: string) => void;
+  /** Toque simple: muestra u oculta el menú flotante. */
+  onToggleChrome: () => void;
+  onError: (message: string) => void;
+  ref?: Ref<ReaderEngineHandle>;
+};

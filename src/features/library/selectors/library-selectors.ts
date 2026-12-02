@@ -1,0 +1,131 @@
+/**
+ * Lógica pura de la estantería: estado de lectura, etiquetas de progreso, filtros,
+ * búsqueda y orden. Sin React ni SQLite, para poder probarla en Node.
+ */
+import { type BookFormat } from '../parsers/formats.ts';
+
+export type ReadingState = 'unread' | 'reading' | 'finished';
+export type LibraryFilter = 'all' | 'reading' | 'unread' | 'finished' | 'favorites';
+export type SyncState = 'local' | 'uploading' | 'pending' | 'synced';
+
+export const LIBRARY_FILTERS: { key: LibraryFilter; label: string }[] = [
+  { key: 'all', label: 'Todos' },
+  { key: 'reading', label: 'Leyendo' },
+  { key: 'unread', label: 'No leídos' },
+  { key: 'finished', label: 'Completados' },
+  { key: 'favorites', label: 'Favoritos' },
+];
+
+export type LibraryItem = {
+  id: string;
+  title: string;
+  author: string | null;
+  fileName: string;
+  format: BookFormat;
+  status: 'unread' | 'reading' | 'finished';
+  isFavorite: boolean;
+  isMissing: boolean;
+  totalPages: number | null;
+  addedAt: number;
+  coverPath: string | null;
+  coverKind: 'pending' | 'extracted' | 'generated';
+  cloudBackup: 'none' | 'uploading' | 'synced';
+  dirty: boolean;
+  progress: {
+    currentPage: number;
+    totalPages: number | null;
+    percentage: number;
+    lastReadAt: number | null;
+  } | null;
+};
+
+/**
+ * "Terminado" lo decide el usuario o el lector (status). Si no, cualquier avance > 0
+ * cuenta como "Leyendo", aunque el status aún diga "unread".
+ */
+export function readingStateOf(item: LibraryItem): ReadingState {
+  if (item.status === 'finished') return 'finished';
+  if ((item.progress?.percentage ?? 0) > 0) return 'reading';
+  return item.status === 'reading' ? 'reading' : 'unread';
+}
+
+/** Porcentaje entero para mostrar: nunca "0%" si ya empezó, ni "100%" si no terminó. */
+export function percentOf(item: LibraryItem): number {
+  const state = readingStateOf(item);
+  if (state === 'finished') return 100;
+  const p = item.progress?.percentage ?? 0;
+  if (p <= 0) return 0;
+  return Math.min(99, Math.max(1, Math.round(p)));
+}
+
+export function totalPagesOf(item: LibraryItem): number | null {
+  return item.progress?.totalPages ?? item.totalPages ?? null;
+}
+
+/** "Pág. 128 de 304", "304 págs." o null si aún no se conoce la longitud. */
+export function pageLabelOf(item: LibraryItem): string | null {
+  const total = totalPagesOf(item);
+  const state = readingStateOf(item);
+  if (state === 'reading' && item.progress) {
+    const current = Math.max(1, item.progress.currentPage);
+    return total ? `Pág. ${Math.min(current, total)} de ${total}` : `Pág. ${current}`;
+  }
+  return total ? `${total} págs.` : null;
+}
+
+export function syncStateOf(item: Pick<LibraryItem, 'cloudBackup' | 'dirty'>): SyncState {
+  if (item.cloudBackup === 'uploading') return 'uploading';
+  if (item.cloudBackup === 'synced') return item.dirty ? 'pending' : 'synced';
+  return 'local';
+}
+
+/** Minúsculas y sin tildes: "García" encuentra "garcia". */
+export function normalizeForSearch(s: string): string {
+  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+export function matchesFilter(item: LibraryItem, filter: LibraryFilter): boolean {
+  switch (filter) {
+    case 'all':
+      return true;
+    case 'favorites':
+      return item.isFavorite;
+    default:
+      return readingStateOf(item) === filter;
+  }
+}
+
+/** Todas las palabras de la búsqueda deben aparecer en título, autor o nombre de archivo. */
+export function matchesQuery(item: LibraryItem, query: string): boolean {
+  const terms = normalizeForSearch(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const haystack = normalizeForSearch(`${item.title} ${item.author ?? ''} ${item.fileName}`);
+  return terms.every((t) => haystack.includes(t));
+}
+
+/**
+ * Orden: primero lo leído más recientemente, luego lo añadido más recientemente,
+ * y los no disponibles (archivo desaparecido) al final.
+ */
+export function compareItems(a: LibraryItem, b: LibraryItem): number {
+  if (a.isMissing !== b.isMissing) return a.isMissing ? 1 : -1;
+  const ra = a.progress?.lastReadAt ?? 0;
+  const rb = b.progress?.lastReadAt ?? 0;
+  if (ra !== rb) return rb - ra;
+  if (a.addedAt !== b.addedAt) return b.addedAt - a.addedAt;
+  return a.title.localeCompare(b.title, 'es', { sensitivity: 'base' });
+}
+
+export function selectLibrary(items: LibraryItem[], filter: LibraryFilter, query: string): LibraryItem[] {
+  return items.filter((i) => matchesFilter(i, filter) && matchesQuery(i, query)).sort(compareItems);
+}
+
+export function countByFilter(items: LibraryItem[]): Record<LibraryFilter, number> {
+  const counts: Record<LibraryFilter, number> = { all: 0, reading: 0, unread: 0, finished: 0, favorites: 0 };
+  for (const i of items) {
+    counts.all++;
+    counts[readingStateOf(i)]++;
+    if (i.isFavorite) counts.favorites++;
+  }
+  return counts;
+}
