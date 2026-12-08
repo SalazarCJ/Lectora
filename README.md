@@ -1,6 +1,6 @@
 # Lectora
 
-Lector de libros multi-formato (PDF, EPUB, MOBI/AZW3, CBZ, TXT) con Expo SDK 58, offline-first (SQLite + Drizzle) y sincronización con Supabase.
+Lector de libros multi-formato (PDF, EPUB, MOBI/AZW3, CBZ, TXT) con Expo SDK 58, offline-first (SQLite + Drizzle). Todo se guarda en el dispositivo; no hay sincronización en la nube.
 
 ## Requisitos
 
@@ -39,21 +39,6 @@ src/features/reader/
   engines/                    PDF, EPUB, TXT, CBZ con un contrato común (ReaderEngineHandle)
   components/                 menú flotante, apariencia, índice/notas, búsqueda, TTS
   services/                   progreso + auto-guardado, anotaciones, exportación Markdown
-src/features/sync/            CloudSyncService (push/pull LWW), motor, Realtime, copia en Storage, pantalla de cuenta
 src/features/stats/           racha, tiempo total, páginas por semana, págs/hora
-supabase/migrations/          esquema de la nube + RLS + Storage
 ```
-
-## Nube (Supabase), opcional
-
-La app funciona entera sin cuenta. Para sincronizar entre dispositivos:
-
-1. En `.env.local`: `EXPO_PUBLIC_SUPABASE_URL` y `EXPO_PUBLIC_SUPABASE_ANON_KEY` (prefijo `EXPO_PUBLIC_`,
-   si no Expo no las incluye en la app). Reinicia `npx expo start` tras cambiarlas.
-2. En el panel de Supabase → **SQL Editor**, ejecuta una vez y en orden `supabase/migrations/0001_init.sql`
-   (tablas, trigger last-write-wins, RLS, Realtime y bucket privado `books`) y `0002_grants.sql`
-   (permisos de tabla para usuarios con sesión).
-3. **Authentication → Sign In / Providers → Email**: si dejas activado «Confirm email», el enlace del correo
-   confirma la cuenta aunque la página a la que redirige no cargue; después se inicia sesión en la app.
-
 

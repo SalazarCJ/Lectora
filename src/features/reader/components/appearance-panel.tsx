@@ -3,6 +3,7 @@ import { Check, Minus, Plus, Sun, SunDim } from 'lucide-react-native';
 import { type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { TAP_ZONE_MODES, type TapZoneMode } from '../services/ergonomics.ts';
 import { FONT_FAMILIES, TYPOGRAPHY_LIMITS, type Typography } from '../store/reader-prefs.ts';
 import { READER_THEME_ORDER, READER_THEMES, type ReaderTheme, type ReaderThemeId } from '../theme/reader-themes.ts';
 
@@ -15,6 +16,8 @@ type Props = {
   typographyMode: 'epub' | 'txt' | null;
   brightness: number | null;
   onChangeBrightness: (v: number | null) => void;
+  tapMode: TapZoneMode;
+  onChangeTapMode: (m: TapZoneMode) => void;
 };
 
 /** Panel "Aa": tema, brillo y tipografía. */
@@ -26,6 +29,8 @@ export function AppearancePanel({
   typographyMode,
   brightness,
   onChangeBrightness,
+  tapMode,
+  onChangeTapMode,
 }: Props) {
   const L = TYPOGRAPHY_LIMITS;
   return (
@@ -139,9 +144,45 @@ export function AppearancePanel({
           </View>
         </>
       ) : null}
+
+      {/* Pasar página tocando los lados */}
+      <View className="gap-2">
+        <Text style={{ color: theme.muted }} className="text-xs">
+          Pasar página al tocar los lados
+        </Text>
+        <View className="flex-row gap-1.5">
+          {TAP_ZONE_MODES.map((m) => {
+            const active = m.id === tapMode;
+            return (
+              <Pressable
+                key={m.id}
+                onPress={() => onChangeTapMode(m.id)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+                accessibilityHint={TAP_HINTS[m.id]}
+                style={{
+                  borderColor: active ? theme.accent : theme.chromeBorder,
+                  backgroundColor: active ? theme.selection : 'transparent',
+                }}
+                className="flex-1 items-center rounded-full border py-1.5">
+                <Text numberOfLines={1} style={{ color: theme.text }} className="text-[13px]">
+                  {m.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
     </View>
   );
 }
+
+const TAP_HINTS: Record<TapZoneMode, string> = {
+  sides: 'Izquierda, página anterior. Derecha, página siguiente.',
+  inverted: 'Izquierda, página siguiente. Derecha, página anterior.',
+  forward: 'Los dos lados pasan a la página siguiente.',
+  off: 'Tocar solo muestra u oculta el menú.',
+};
 
 function Stepper({
   theme,

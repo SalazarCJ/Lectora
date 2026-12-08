@@ -1,10 +1,10 @@
 import { and, eq, isNull } from 'drizzle-orm';
-import { useKeepAwake } from 'expo-keep-awake';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ChevronLeft } from 'lucide-react-native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Dimensions, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { db } from '@/db/client';
@@ -17,6 +17,7 @@ import { type NoteDraft, NoteEditor } from '../components/note-editor.tsx';
 import { ReaderChrome } from '../components/reader-chrome.tsx';
 import { SearchSheet } from '../components/search-sheet.tsx';
 import { SelectionToolbar } from '../components/selection-toolbar.tsx';
+import { SleepOverlay, SleepPanel } from '../components/sleep-timer.tsx';
 import { TtsBar } from '../components/tts-bar.tsx';
 import { CbzReader } from '../engines/cbz-reader.tsx';
 import { EpubReader } from '../engines/epub-reader.tsx';
@@ -32,23 +33,26 @@ import {
 } from '../engines/types.ts';
 import { useProgressAutosave } from '../hooks/use-progress-autosave.ts';
 import { useReaderBrightness } from '../hooks/use-reader-brightness.ts';
+import { useSleepTimer } from '../hooks/use-sleep-timer.ts';
 import { useTts } from '../hooks/use-tts.ts';
 import { AnnotationsService } from '../services/annotations.service.ts';
+import { chapterKeyAt, tapAction } from '../services/ergonomics.ts';
 import { ensureReadableUri } from '../services/local-copy.ts';
 import { type ReaderPosition } from '../services/progress-math.ts';
 import { ProgressStore } from '../services/progress-store.ts';
-import { useReaderTheme, useTypography } from '../store/reader-prefs.ts';
+import { useReaderTheme, useTapZoneMode, useTypography } from '../store/reader-prefs.ts';
 import { type ReaderTheme } from '../theme/reader-themes.ts';
 
 /** Formatos que necesitan una ruta file:// (visor nativo o WebView). */
 const NEEDS_FILE_URI = new Set<Book['format']>(['pdf', 'epub']);
+const KEEP_AWAKE_TAG = 'reader';
 
 export function ReaderScreen({ bookId }: { bookId: string }) {
-  useKeepAwake(); // la pantalla no se apaga mientras se lee
   const book = useMemo(() => db.select().from(books).where(eq(books.id, bookId)).get() ?? null, [bookId]);
   const [theme, setTheme] = useReaderTheme();
   const [typography, setTypography] = useTypography();
   const { brightness, setBrightness } = useReaderBrightness();
+  const [tapMode, setTapMode] = useTapZoneMode();
   const engine = useRef<ReaderEngineHandle>(null);
   const caps = CAPABILITIES[book?.format ?? 'mobi'];
 
@@ -90,6 +94,24 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
   const { report } = useProgressAutosave(bookId);
   const tts = useTts(engine, book?.language);
 
+  // Temporizador de sueño: al vencer se para la voz, se avisa y la pantalla puede apagarse
+  const chapterKey = useMemo(() => chapterKeyAt(position, toc), [position, toc]);
+  const [asleep, setAsleep] = useState(false);
+  const sleep = useSleepTimer(() => {
+    tts.stop();
+    setChrome(false);
+    setAsleep(true);
+  });
+
+  // La pantalla no se apaga mientras se lee, salvo cuando venció el temporizador
+  useEffect(() => {
+    if (asleep) return;
+    activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => undefined);
+    return () => {
+      deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => undefined);
+    };
+  }, [asleep]);
+
   // TXT y CBZ se leen con expo-file-system directamente (admite content://)
   const directUri = book && !NEEDS_FILE_URI.has(book.format) ? book.fileUri : null;
   const engineUri = directUri ?? uri;
@@ -113,14 +135,34 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
   }, []);
 
   // --- callbacks estables para el motor (memo) ---------------------------------
+  const tocRef = useRef(toc);
+  useEffect(() => {
+    tocRef.current = toc;
+  }, [toc]);
+  const { notifyChapter } = sleep;
   const onPosition = useCallback(
     (pos: ReaderPosition) => {
       setPosition(pos);
       report(pos);
+      notifyChapter(chapterKeyAt(pos, tocRef.current));
     },
-    [report],
+    [report, notifyChapter],
   );
-  const toggleChrome = useCallback(() => setChrome((c) => !c), []);
+  // Toque en la página: con el menú abierto lo cierra; si no, pasa página o abre el menú
+  // según la zona tocada. Refs para que el callback sea estable (el motor está memoizado).
+  const chromeRef = useRef(chrome);
+  const tapModeRef = useRef(tapMode);
+  useEffect(() => {
+    chromeRef.current = chrome;
+    tapModeRef.current = tapMode;
+  });
+  const onTap = useCallback((pageX: number | null) => {
+    if (chromeRef.current) return setChrome(false);
+    const action = tapAction(pageX, Dimensions.get('window').width, tapModeRef.current);
+    if (action === 'next') engine.current?.next();
+    else if (action === 'prev') engine.current?.prev();
+    else setChrome(true);
+  }, []);
   const onError = useCallback((msg: string) => setError(msg), []);
   const onPressHighlight = useCallback(
     (id: string) => {
@@ -236,7 +278,7 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
           onToc={setToc}
           onSelection={setSelection}
           onPressHighlight={onPressHighlight}
-          onToggleChrome={toggleChrome}
+          onTap={onTap}
           onError={onError}
         />
       ) : (
@@ -274,6 +316,18 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
             typographyMode={typographyMode}
             brightness={brightness}
             onChangeBrightness={setBrightness}
+            tapMode={tapMode}
+            onChangeTapMode={setTapMode}
+          />
+        }
+        sleepTimer={sleep.timer}
+        sleepPanel={
+          <SleepPanel
+            theme={theme}
+            timer={sleep.timer}
+            canUseChapter={chapterKey != null}
+            onStart={(option) => sleep.start(option, chapterKey)}
+            onCancel={sleep.cancel}
           />
         }
       />
@@ -344,6 +398,15 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
         onSave={saveNote}
         onDelete={deleteHighlight}
         onClose={() => setNoteDraft(null)}
+      />
+
+      <SleepOverlay
+        visible={asleep}
+        onContinue={() => setAsleep(false)}
+        onExtend={() => {
+          setAsleep(false);
+          sleep.start(15, null);
+        }}
       />
     </View>
   );

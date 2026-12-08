@@ -6,7 +6,6 @@ import { type BookFormat } from '../parsers/formats.ts';
 
 export type ReadingState = 'unread' | 'reading' | 'finished';
 export type LibraryFilter = 'all' | 'reading' | 'unread' | 'finished' | 'favorites';
-export type SyncState = 'local' | 'uploading' | 'pending' | 'synced';
 
 export const LIBRARY_FILTERS: { key: LibraryFilter; label: string }[] = [
   { key: 'all', label: 'Todos' },
@@ -29,8 +28,6 @@ export type LibraryItem = {
   addedAt: number;
   coverPath: string | null;
   coverKind: 'pending' | 'extracted' | 'generated';
-  cloudBackup: 'none' | 'uploading' | 'synced';
-  dirty: boolean;
   progress: {
     currentPage: number;
     totalPages: number | null;
@@ -73,10 +70,28 @@ export function pageLabelOf(item: LibraryItem): string | null {
   return total ? `${total} págs.` : null;
 }
 
-export function syncStateOf(item: Pick<LibraryItem, 'cloudBackup' | 'dirty'>): SyncState {
-  if (item.cloudBackup === 'uploading') return 'uploading';
-  if (item.cloudBackup === 'synced') return item.dirty ? 'pending' : 'synced';
-  return 'local';
+/** Página donde se quedó el lector (null si aún no lo empezó o lo terminó). */
+export function resumePageOf(item: LibraryItem): { page: number; total: number | null } | null {
+  if (readingStateOf(item) !== 'reading' || !item.progress) return null;
+  const total = totalPagesOf(item);
+  const page = Math.max(1, item.progress.currentPage);
+  return { page: total ? Math.min(page, total) : page, total };
+}
+
+const DAY_MS = 86_400_000;
+
+/** "Hoy", "Ayer", "Hace 3 días" o la fecha; null si nunca se ha leído. */
+export function lastReadLabelOf(item: LibraryItem, now = Date.now()): string | null {
+  const at = item.progress?.lastReadAt;
+  if (!at) return null;
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const days = Math.ceil((startOfToday.getTime() - at) / DAY_MS);
+  if (days <= 0) return 'Hoy';
+  if (days === 1) return 'Ayer';
+  if (days < 7) return `Hace ${days} días`;
+  const d = new Date(at);
+  return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
 }
 
 /** Minúsculas y sin tildes: "García" encuentra "garcia". */

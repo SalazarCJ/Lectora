@@ -1,4 +1,5 @@
 import { eq, isNull } from 'drizzle-orm';
+import { useIsFocused } from 'expo-router';
 
 import { db } from '@/db/client';
 import { books, readingProgress } from '@/db/schema';
@@ -23,8 +24,6 @@ async function loadLibrary(): Promise<LibraryItem[]> {
       addedAt: books.addedAt,
       coverPath: books.coverPath,
       coverKind: books.coverKind,
-      cloudBackup: books.cloudBackup,
-      dirty: books.dirty,
       pCurrentPage: readingProgress.currentPage,
       pTotalPages: readingProgress.totalPages,
       pPercentage: readingProgress.percentage,
@@ -50,7 +49,11 @@ async function loadLibrary(): Promise<LibraryItem[]> {
   }));
 }
 
-/** Todos los libros con su progreso; se refresca solo al cambiar `books` o `reading_progress`. */
+/**
+ * Todos los libros con su progreso; se refresca solo al cambiar `books` o `reading_progress`,
+ * y solo mientras la biblioteca está en pantalla (al volver del lector se recarga una vez).
+ */
 export function useLibraryBooks() {
-  return useLiveSelect(loadLibrary, ['books', 'reading_progress'], EMPTY);
+  const focused = useIsFocused();
+  return useLiveSelect(loadLibrary, ['books', 'reading_progress'], EMPTY, { paused: !focused });
 }

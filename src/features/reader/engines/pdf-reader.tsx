@@ -22,13 +22,14 @@ export function PdfReader({
   onPosition,
   onToc,
   onSelection,
-  onToggleChrome,
+  onTap,
   onError,
   ref,
 }: ReaderEngineProps) {
   const pdf = useRef<PdfRef>(null);
   const total = useRef<number | null>(book.totalPages);
   const currentPage = useRef<number>(initial?.page ?? 1);
+  const tapX = useRef<number | null>(null);
 
   useImperativeHandle(ref, () => {
     const go = (page: number) => {
@@ -37,6 +38,8 @@ export function PdfReader({
     };
     return {
       goToPage: go,
+      next: () => go(currentPage.current + 1),
+      prev: () => go(currentPage.current - 1),
       goToTocItem: (item) => item.page && go(item.page),
       goToSearchHit: (hit) => hit.page && go(hit.page),
       goToAnnotation: (a) => a.page && go(a.page),
@@ -44,14 +47,17 @@ export function PdfReader({
   }, []);
 
   return (
-    <View style={[styles.fill, { backgroundColor: theme.background }]}>
+    // onTouchStart solo observa el toque (no lo consume): da la x para las zonas táctiles
+    <View
+      style={[styles.fill, { backgroundColor: theme.background }]}
+      onTouchStart={(e) => (tapX.current = e.nativeEvent.pageX)}>
       <Pdf
         ref={pdf}
         source={{ uri }}
         page={initial?.page ?? 1}
         horizontal
         enablePaging
-        fitPolicy={0}
+        fitPolicy={2} // página completa a la medida de la pantalla (ancho y alto)
         spacing={0}
         enableAntialiasing
         enableDoubleTapZoom
@@ -81,7 +87,7 @@ export function PdfReader({
             onSelection(null);
           }
         }}
-        onPageSingleTap={() => onToggleChrome()}
+        onPageSingleTap={() => onTap(tapX.current)}
         onError={(e) => {
           const msg = String((e as Error)?.message ?? e);
           onError(/password/i.test(msg) ? 'Este PDF está protegido con contraseña.' : `No se pudo abrir el PDF: ${msg}`);

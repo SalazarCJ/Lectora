@@ -3,6 +3,7 @@
     "name": "Lectora",
     "slug": "libro",
     "version": "1.0.0",
+    "newArchEnabled": true,
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "lectora",
@@ -20,6 +21,9 @@
       "package": "com.lectora.app",
       "permissions": [],
       "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.MANAGE_EXTERNAL_STORAGE",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.MANAGE_EXTERNAL_STORAGE"
@@ -73,6 +77,12 @@
         "projectId": "9ebd4f00-f95d-413a-bab8-0387056cc9f5"
       }
     },
-    "owner": "salazar21s-team"
+    "owner": "salazar21s-team",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/9ebd4f00-f95d-413a-bab8-0387056cc9f5"
+    }
   }
 }

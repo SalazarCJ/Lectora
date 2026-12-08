@@ -3,6 +3,7 @@ import { useMMKVNumber, useMMKVString } from 'react-native-mmkv';
 
 import { prefs } from '@/lib/storage';
 
+import { TAP_ZONE_MODES, type TapZoneMode } from '../services/ergonomics.ts';
 import { READER_THEMES, type ReaderTheme, type ReaderThemeId } from '../theme/reader-themes.ts';
 
 const THEME_KEY = 'reader.theme';
@@ -77,6 +78,15 @@ export function useTypography(): [Typography, (patch: Partial<Typography>) => vo
 /** Brillo propio del lector (0.05–1) o undefined = usar el del sistema. */
 export function useReaderBrightnessPref() {
   return useMMKVNumber('reader.brightness', prefs);
+}
+
+// --- Zonas táctiles ---------------------------------------------------------------------
+
+/** Cómo se pasa página al tocar los lados (por defecto: izquierda atrás, derecha adelante). */
+export function useTapZoneMode(): [TapZoneMode, (m: TapZoneMode) => void] {
+  const [mode, setMode] = useMMKVString('reader.tapZones', prefs);
+  const valid = TAP_ZONE_MODES.some((m) => m.id === mode) ? (mode as TapZoneMode) : 'sides';
+  return [valid, (m) => setMode(m)];
 }
 
 export const SPEECH_RATES = [0.75, 1, 1.25, 1.5, 2] as const;

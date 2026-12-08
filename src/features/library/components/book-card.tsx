@@ -1,35 +1,25 @@
 import { Image } from 'expo-image';
-import { Cloud, CloudCheck, CloudUpload, Heart, Smartphone } from 'lucide-react-native';
+import { Heart } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import {
-  type LibraryItem,
-  pageLabelOf,
-  percentOf,
-  readingStateOf,
-  type SyncState,
-  syncStateOf,
-} from '../selectors/library-selectors.ts';
+import { type LibraryItem, pageLabelOf, percentOf, readingStateOf } from '../selectors/library-selectors.ts';
 import { TypographicCover } from './typographic-cover.tsx';
 
 type Props = {
   item: LibraryItem;
   width: number;
-  dark: boolean;
   onPress: (item: LibraryItem) => void;
   onLongPress: (item: LibraryItem) => void;
 };
 
 const ACCENT = '#B4532A';
 
-export const BookCard = memo(function BookCard({ item, width, dark, onPress, onLongPress }: Props) {
+export const BookCard = memo(function BookCard({ item, width, onPress, onLongPress }: Props) {
   const state = readingStateOf(item);
   const percent = percentOf(item);
   const pageLabel = pageLabelOf(item);
-  const sync = syncStateOf(item);
   const coverHeight = width * 1.5;
-  const muted = dark ? '#9C978F' : '#6B6862';
   const compact = width < 130;
 
   const a11y = [
@@ -51,7 +41,7 @@ export const BookCard = memo(function BookCard({ item, width, dark, onPress, onL
       delayLongPress={350}
       accessibilityRole="button"
       accessibilityLabel={a11y}
-      accessibilityHint="Mantén pulsado para más opciones"
+      accessibilityHint="Toca para ver tu progreso. Mantén pulsado para más opciones"
       style={{ width }}
       className={`gap-2 active:opacity-80 ${item.isMissing ? 'opacity-40' : ''}`}>
       {/* Portada */}
@@ -101,20 +91,17 @@ export const BookCard = memo(function BookCard({ item, width, dark, onPress, onL
           </Text>
         ) : null}
 
-        <View className="mt-0.5 flex-row items-center justify-between gap-1">
-          <Text
-            numberOfLines={1}
-            className={`text-xs font-semibold ${state === 'unread' ? 'text-ink-muted' : 'text-accent'}`}>
-            {item.isMissing
-              ? 'No disponible'
-              : state === 'finished'
-                ? 'Terminado'
-                : state === 'reading'
-                  ? `${percent}%`
-                  : 'Nuevo'}
-          </Text>
-          <SyncIcon state={sync} color={muted} />
-        </View>
+        <Text
+          numberOfLines={1}
+          className={`mt-0.5 text-xs font-semibold ${state === 'unread' ? 'text-ink-muted' : 'text-accent'}`}>
+          {item.isMissing
+            ? 'No disponible'
+            : state === 'finished'
+              ? 'Terminado'
+              : state === 'reading'
+                ? `${percent}%`
+                : 'Nuevo'}
+        </Text>
         {pageLabel && !compact ? (
           <Text numberOfLines={1} className="text-[11px] text-ink-muted">
             {pageLabel}
@@ -128,17 +115,3 @@ export const BookCard = memo(function BookCard({ item, width, dark, onPress, onL
     </Pressable>
   );
 });
-
-function SyncIcon({ state, color }: { state: SyncState; color: string }) {
-  const size = 13;
-  switch (state) {
-    case 'synced':
-      return <CloudCheck size={size} color={color} accessibilityLabel="Sincronizado en la nube" />;
-    case 'pending':
-      return <Cloud size={size} color={color} accessibilityLabel="Cambios pendientes de sincronizar" />;
-    case 'uploading':
-      return <CloudUpload size={size} color={ACCENT} accessibilityLabel="Subiendo a la nube" />;
-    case 'local':
-      return <Smartphone size={size} color={color} accessibilityLabel="Solo en este dispositivo" />;
-  }
-}

@@ -9,7 +9,6 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { db } from '@/db/client';
 import migrations from '@/db/migrations/migrations';
-import { startSyncEngine } from '@/features/sync/sync-engine';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -18,8 +17,6 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (success || error) SplashScreen.hideAsync();
-    // La sincronización arranca cuando la base de datos local ya está migrada
-    if (success) startSyncEngine();
   }, [success, error]);
 
   if (error) {

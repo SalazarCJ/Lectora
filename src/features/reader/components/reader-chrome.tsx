@@ -5,6 +5,7 @@ import {
   BookmarkCheck,
   ChevronLeft,
   Headphones,
+  Moon,
   Search,
   TableOfContents,
   Type,
@@ -15,8 +16,10 @@ import Animated, { FadeIn, FadeOut, SlideInDown, SlideInUp, SlideOutDown, SlideO
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type EngineCapabilities } from '../engines/types.ts';
+import { type SleepTimer } from '../services/ergonomics.ts';
 import { type ReaderPosition } from '../services/progress-math.ts';
 import { type ReaderTheme } from '../theme/reader-themes.ts';
+import { SleepCountdown } from './sleep-timer.tsx';
 
 type Props = {
   visible: boolean;
@@ -27,6 +30,9 @@ type Props = {
   bookmarked: boolean;
   /** Panel de apariencia (tema, brillo, tipografía), ya montado por la pantalla. */
   appearance: ReactNode;
+  /** Panel del temporizador de sueño, ya montado por la pantalla. */
+  sleepPanel: ReactNode;
+  sleepTimer: SleepTimer | null;
   onToggleBookmark: () => void;
   onOpenNavigation: () => void;
   onOpenSearch: () => void;
@@ -47,6 +53,8 @@ export function ReaderChrome({
   capabilities,
   bookmarked,
   appearance,
+  sleepPanel,
+  sleepTimer,
   onToggleBookmark,
   onOpenNavigation,
   onOpenSearch,
@@ -54,7 +62,7 @@ export function ReaderChrome({
   onJumpToPage,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const [panel, setPanel] = useState<'none' | 'appearance'>('none');
+  const [panel, setPanel] = useState<'none' | 'appearance' | 'sleep'>('none');
   const [dragPage, setDragPage] = useState<number | null>(null);
   const jumpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -122,6 +130,11 @@ export function ReaderChrome({
             {appearance}
           </Animated.View>
         ) : null}
+        {panel === 'sleep' ? (
+          <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(100)} className="pb-2">
+            {sleepPanel}
+          </Animated.View>
+        ) : null}
 
         {total && total > 1 ? (
           <Host matchContents={{ vertical: true }} style={{ width: '100%' }}>
@@ -139,7 +152,21 @@ export function ReaderChrome({
             {pageLabel ? ' · ' : ''}
             {percent}%
           </Text>
-          <View className="flex-row">
+          <View className="flex-row items-center">
+            <Pressable
+              onPress={() => setPanel((p) => (p === 'sleep' ? 'none' : 'sleep'))}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={sleepTimer ? 'Temporizador de sueño activo' : 'Temporizador de sueño'}
+              accessibilityState={{ expanded: panel === 'sleep' }}
+              className="flex-row items-center gap-1 rounded-full p-2.5">
+              <Moon
+                size={22}
+                color={sleepTimer || panel === 'sleep' ? theme.accent : theme.text}
+                fill={sleepTimer ? theme.accent : 'none'}
+              />
+              {sleepTimer?.kind === 'time' ? <SleepCountdown endsAt={sleepTimer.endsAt} color={theme.accent} /> : null}
+            </Pressable>
             {capabilities.speech ? (
               <IconButton label="Escuchar (texto a voz)" onPress={onStartSpeech}>
                 <Headphones size={22} color={theme.text} />

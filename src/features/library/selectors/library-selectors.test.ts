@@ -8,8 +8,9 @@ import {
   pageLabelOf,
   percentOf,
   readingStateOf,
+  resumePageOf,
+  lastReadLabelOf,
   selectLibrary,
-  syncStateOf,
 } from './library-selectors.ts';
 
 function book(overrides: Partial<LibraryItem> = {}): LibraryItem {
@@ -26,8 +27,6 @@ function book(overrides: Partial<LibraryItem> = {}): LibraryItem {
     addedAt: 1000,
     coverPath: null,
     coverKind: 'generated',
-    cloudBackup: 'none',
-    dirty: true,
     progress: null,
     ...overrides,
   };
@@ -63,12 +62,23 @@ describe('estado y etiquetas', () => {
     // el total del progreso (p. ej. locations de EPUB) tiene prioridad sobre el del archivo
     assert.equal(pageLabelOf(book({ totalPages: 10, progress: progress(50, 20, 40) })), 'Pág. 20 de 40');
   });
+});
 
-  it('estado de nube', () => {
-    assert.equal(syncStateOf({ cloudBackup: 'none', dirty: false }), 'local');
-    assert.equal(syncStateOf({ cloudBackup: 'uploading', dirty: true }), 'uploading');
-    assert.equal(syncStateOf({ cloudBackup: 'synced', dirty: true }), 'pending');
-    assert.equal(syncStateOf({ cloudBackup: 'synced', dirty: false }), 'synced');
+describe('vista previa', () => {
+  it('página donde se quedó', () => {
+    assert.equal(resumePageOf(book()), null);
+    assert.deepEqual(resumePageOf(book({ progress: progress(40, 120, 300) })), { page: 120, total: 300 });
+    assert.equal(resumePageOf(book({ status: 'finished', progress: progress(100, 300, 300) })), null);
+  });
+
+  it('última lectura', () => {
+    const now = new Date(2026, 5, 10, 18, 0).getTime();
+    const at = (d: number, h = 12) => new Date(2026, 5, d, h).getTime();
+    assert.equal(lastReadLabelOf(book(), now), null);
+    assert.equal(lastReadLabelOf(book({ progress: progress(10, 1, 10, at(10, 9)) }), now), 'Hoy');
+    assert.equal(lastReadLabelOf(book({ progress: progress(10, 1, 10, at(9, 23)) }), now), 'Ayer');
+    assert.equal(lastReadLabelOf(book({ progress: progress(10, 1, 10, at(7)) }), now), 'Hace 3 días');
+    assert.equal(lastReadLabelOf(book({ progress: progress(10, 1, 10, at(1)) }), now), '1/6/2026');
   });
 });
 

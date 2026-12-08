@@ -1,16 +1,15 @@
 import { FlashList } from '@shopify/flash-list';
 import { router } from 'expo-router';
-import { ChartColumn, Cloud, CloudOff, FolderPlus, Grid2x2, Grid3x3, SearchX } from 'lucide-react-native';
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { ChartColumn, FolderPlus, Grid2x2, Grid3x3, SearchX } from 'lucide-react-native';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { Alert, Pressable, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import { useMMKVNumber, useMMKVString } from 'react-native-mmkv';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BookBackupService } from '@/features/sync/book-backup.service';
-import { useSyncStatus } from '@/features/sync/sync-engine';
 import { PrefKeys, prefs } from '@/lib/storage';
 
 import { BookCard } from '../components/book-card.tsx';
+import { BookPreviewSheet } from '../components/book-preview-sheet.tsx';
 import { FilterChips, SearchBar } from '../components/library-toolbar.tsx';
 import { ScanBanner } from '../components/scan-banner.tsx';
 import { useLibraryBooks } from '../hooks/use-library-books.ts';
@@ -62,74 +61,20 @@ export function LibraryScreen() {
   const counts = useMemo(() => countByFilter(items), [items]);
   const visible = useMemo(() => selectLibrary(items, filter, deferredQuery), [items, filter, deferredQuery]);
 
-  const sync = useSyncStatus();
-  const signedIn = !!sync.userId;
-  const [busy, setBusy] = useState<string | null>(null);
+  // Toque = vista previa (página y porcentaje); desde ahí se abre el lector.
+  // Se guarda el id para que la vista previa muestre los datos en vivo.
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const preview = useMemo(() => items.find((i) => i.id === previewId) ?? null, [items, previewId]);
 
-  async function runCloudTask(label: string, task: () => Promise<void>, done?: string) {
-    setBusy(label);
-    try {
-      await task();
-      if (done) Alert.alert(done);
-    } catch (e) {
-      Alert.alert('No se pudo completar', e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const openBook = (item: LibraryItem) => {
-    if (item.isMissing) {
-      if (item.cloudBackup === 'synced' && signedIn) {
-        Alert.alert('Libro en la nube', 'Este libro no está en el dispositivo, pero tienes una copia en la nube.', [
-          { text: 'Cancelar', style: 'cancel' },
-          {
-            text: 'Descargar',
-            onPress: () =>
-              runCloudTask(`Descargando «${item.title}»…`, async () => {
-                await BookBackupService.download(item.id);
-                router.push({ pathname: '/reader/[bookId]', params: { bookId: item.id } });
-              }),
-          },
-        ]);
-        return;
-      }
-      Alert.alert(
-        'Archivo no disponible',
-        'Este libro no está en las carpetas de este dispositivo. Se conserva tu progreso por si vuelve.',
-      );
-      return;
-    }
+  const openPreview = useCallback((item: LibraryItem) => setPreviewId(item.id), []);
+  const closePreview = useCallback(() => setPreviewId(null), []);
+  const readBook = useCallback((item: LibraryItem) => {
+    setPreviewId(null);
     router.push({ pathname: '/reader/[bookId]', params: { bookId: item.id } });
-  };
+  }, []);
 
-  const showActions = (item: LibraryItem) => {
+  const showActions = useCallback((item: LibraryItem) => {
     const finished = readingStateOf(item) === 'finished';
-    const cloudActions =
-      signedIn && !busy
-        ? item.cloudBackup === 'synced'
-          ? [
-              {
-                text: 'Quitar copia de la nube',
-                style: 'destructive' as const,
-                onPress: () =>
-                  runCloudTask('Quitando la copia…', () => BookBackupService.remove(item.id), 'Copia eliminada de la nube'),
-              },
-            ]
-          : !item.isMissing && item.cloudBackup !== 'uploading'
-            ? [
-                {
-                  text: 'Guardar copia en la nube',
-                  onPress: () =>
-                    runCloudTask(
-                      `Subiendo «${item.title}»…`,
-                      () => BookBackupService.upload(item.id),
-                      'Copia guardada en la nube',
-                    ),
-                },
-              ]
-            : []
-        : [];
     Alert.alert(item.title, item.author ?? undefined, [
       {
         text: item.isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos',
@@ -139,10 +84,9 @@ export function LibraryScreen() {
         text: finished ? 'Marcar como no leído' : 'Marcar como terminado',
         onPress: () => (finished ? BookActions.markUnread(item.id) : BookActions.markFinished(item.id)),
       },
-      ...cloudActions,
       { text: 'Cancelar', style: 'cancel' },
     ]);
-  };
+  }, []);
 
   async function addFolder() {
     const root = await LibraryRootsService.pick();
@@ -169,15 +113,6 @@ export function LibraryScreen() {
           <HeaderButton label="Estadísticas de lectura" onPress={() => router.push('/stats')}>
             <ChartColumn size={21} color={muted} />
           </HeaderButton>
-          {sync.phase !== 'disabled' ? (
-            <HeaderButton label="Cuenta y sincronización" onPress={() => router.push('/account')}>
-              {sync.phase === 'error' ? (
-                <CloudOff size={21} color="#C0392B" />
-              ) : (
-                <Cloud size={21} color={signedIn ? '#B4532A' : muted} />
-              )}
-            </HeaderButton>
-          ) : null}
           <HeaderButton label="Añadir carpeta" onPress={addFolder}>
             <FolderPlus size={21} color={muted} />
           </HeaderButton>
@@ -188,15 +123,6 @@ export function LibraryScreen() {
         <View className="gap-3 pb-3">
           <SearchBar value={query} onChange={setQuery} dark={dark} />
           <FilterChips value={filter} counts={counts} onChange={setFilterPref} />
-        </View>
-      ) : null}
-
-      {busy ? (
-        <View className="mx-5 mb-3 flex-row items-center gap-3 rounded-xl bg-accent-soft px-4 py-3 dark:bg-accent/20">
-          <ActivityIndicator size="small" color="#B4532A" />
-          <Text numberOfLines={1} className="flex-1 text-sm text-ink dark:text-ink-dark">
-            {busy}
-          </Text>
         </View>
       ) : null}
 
@@ -217,7 +143,7 @@ export function LibraryScreen() {
         onRefresh={() => startLibraryScan()}
         renderItem={({ item }) => (
           <View style={{ paddingHorizontal: GAP / 2, paddingBottom: GAP + 8 }}>
-            <BookCard item={item} width={cardWidth} dark={dark} onPress={openBook} onLongPress={showActions} />
+            <BookCard item={item} width={cardWidth} onPress={openPreview} onLongPress={showActions} />
           </View>
         )}
         ListEmptyComponent={
@@ -231,6 +157,8 @@ export function LibraryScreen() {
           />
         }
       />
+
+      <BookPreviewSheet item={preview} dark={dark} onRead={readBook} onClose={closePreview} />
     </SafeAreaView>
   );
 }

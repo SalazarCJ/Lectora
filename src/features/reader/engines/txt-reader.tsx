@@ -26,7 +26,7 @@ export function TxtReader({
   typography,
   onPosition,
   onToc,
-  onToggleChrome,
+  onTap,
   onError,
   ref,
 }: ReaderEngineProps) {
@@ -35,6 +35,10 @@ export function TxtReader({
   const list = useRef<FlashListRef<string>>(null);
   const current = useRef(initial?.page ?? 1);
   const speechPage = useRef(1);
+  // Para avanzar o retroceder una pantalla con las zonas táctiles
+  const scrollY = useRef(0);
+  const viewportH = useRef(0);
+  const lineH = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -60,6 +64,7 @@ export function TxtReader({
   useEffect(() => {
     pagesRef.current = pages;
     onPositionRef.current = onPosition;
+    lineH.current = nativeTextStyle(typography).lineHeight;
   });
 
   const goTo = useCallback((page: number) => {
@@ -69,10 +74,18 @@ export function TxtReader({
     list.current?.scrollToIndex({ index, animated: false });
   }, []);
 
+  /** Desplaza una pantalla, dejando dos líneas de la anterior como referencia. */
+  const scrollScreen = useCallback((direction: 1 | -1) => {
+    const step = Math.max(100, viewportH.current - insets.top - insets.bottom - lineH.current * 2);
+    list.current?.scrollToOffset({ offset: Math.max(0, scrollY.current + direction * step), animated: true });
+  }, [insets.top, insets.bottom]);
+
   useImperativeHandle(
     ref,
     () => ({
       goToPage: goTo,
+      next: () => scrollScreen(1),
+      prev: () => scrollScreen(-1),
       goToTocItem: (item) => item.page && goTo(item.page),
       goToSearchHit: (hit) => hit.page && goTo(hit.page),
       goToAnnotation: (a) => a.page && goTo(a.page),
@@ -89,7 +102,7 @@ export function TxtReader({
         return pagesRef.current?.[speechPage.current - 1] ?? null;
       },
     }),
-    [goTo],
+    [goTo, scrollScreen],
   );
 
   const onViewable = useCallback(({ viewableItems }: { viewableItems: ViewToken<string>[] }) => {
@@ -119,7 +132,9 @@ export function TxtReader({
   const textStyle = nativeTextStyle(typography);
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.background }}>
+    <View
+      style={{ flex: 1, backgroundColor: theme.background }}
+      onLayout={(e) => (viewportH.current = e.nativeEvent.layout.height)}>
       <FlashList
         ref={list}
         data={pages}
@@ -128,9 +143,11 @@ export function TxtReader({
         initialScrollIndex={Math.max(0, Math.min(pages.length - 1, (initial?.page ?? 1) - 1))}
         onViewableItemsChanged={onViewable}
         viewabilityConfig={{ itemVisiblePercentThreshold: 10 }}
+        onScroll={(e) => (scrollY.current = e.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={64}
         contentContainerStyle={{ paddingTop: insets.top + 24, paddingBottom: insets.bottom + 48 }}
         renderItem={({ item }) => (
-          <Pressable onPress={onToggleChrome} accessible={false}>
+          <Pressable onPress={(e) => onTap(e.nativeEvent.pageX)} accessible={false}>
             <Text
               selectable
               style={{

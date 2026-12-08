@@ -9,12 +9,13 @@ import {
 import { useFileSystem } from '@epubjs-react-native/expo-file-system';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { type Highlight } from '@/db/schema';
 
 import { OPENDYSLEXIC_WOFF2_BASE64 } from '../assets/opendyslexic.generated.ts';
+import { useContainerSize } from '../hooks/use-container-size.ts';
 import { clampPercentage } from '../services/progress-math.ts';
 import { epubThemeFor, epubTypographyCss, HIGHLIGHT_FILL } from '../theme/reader-themes.ts';
 import { type ReaderEngineProps, type SearchHit, type TocItem } from './types.ts';
@@ -51,19 +52,29 @@ function EpubReaderInner({
   onToc,
   onSelection,
   onPressHighlight,
-  onToggleChrome,
+  onTap,
   onError,
   ref,
 }: ReaderEngineProps) {
-  const { width, height } = useWindowDimensions();
+  const { size, onLayout } = useContainerSize();
   const insets = useSafeAreaInsets();
   const reader = useReader();
-  const { changeTheme, changeFontSize, injectJavascript, goToLocation, getLocations, search, addAnnotation } =
-    reader;
+  const {
+    changeTheme,
+    changeFontSize,
+    injectJavascript,
+    goToLocation,
+    getLocations,
+    search,
+    addAnnotation,
+    goNext,
+    goPrevious,
+  } = reader;
   const [cachedLocations] = useState(() => readLocations(book.fingerprint));
   const [ready, setReady] = useState(false);
   const epubTheme = useMemo(() => epubThemeFor(theme), [theme]);
   const currentPage = useRef(initial?.page ?? 1);
+  const tapX = useRef<number | null>(null);
   const pendingSearch = useRef<((hits: SearchHit[]) => void) | null>(null);
   const pendingText = useRef<((text: string | null) => void) | null>(null);
 
@@ -110,6 +121,8 @@ function EpubReaderInner({
         const cfi = locations[Math.max(0, Math.min(locations.length - 1, Math.round(page) - 1))];
         if (cfi) goToLocation(cfi);
       },
+      next: () => goNext(),
+      prev: () => goPrevious(),
       goToTocItem: (item) => item.href && goToLocation(item.href),
       goToSearchHit: (hit) => hit.cfi && goToLocation(hit.cfi),
       goToAnnotation: (a) => a.cfi && goToLocation(a.cfi),
@@ -126,7 +139,7 @@ function EpubReaderInner({
       clearSelection: () => reader.removeSelection(),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drawHighlight, getLocations, goToLocation, search],
+    [drawHighlight, getLocations, goToLocation, goNext, goPrevious, search],
   );
 
   const report = (totalLocations: number, loc: Location | null, fallbackProgress01: number) => {
@@ -157,50 +170,56 @@ function EpubReaderInner({
         paddingBottom: insets.bottom,
         paddingHorizontal: typography.margin,
       }}>
-      <Reader
-        src={uri}
-        fileSystem={useFileSystem}
-        width={width - typography.margin * 2}
-        height={height - insets.top - insets.bottom}
-        initialLocation={initial?.cfi ?? undefined}
-        initialLocations={cachedLocations ?? undefined}
-        defaultTheme={epubTheme}
-        flow="paginated"
-        charactersPerLocation={CHARS_PER_LOCATION}
-        enableSwipe
-        enableSelection
-        onSingleTap={onToggleChrome}
-        renderLoadingFileComponent={() => <Loading color={theme.accent} bg={theme.background} />}
-        renderOpeningBookComponent={() => <Loading color={theme.accent} bg={theme.background} />}
-        onReady={(total, loc, progress) => {
-          setReady(true);
-          initialHighlights.forEach(drawHighlight);
-          report(total, loc, progress);
-        }}
-        onLocationChange={(total, loc) => report(total, loc, 0)}
-        onLocationsReady={(_key, locations) => writeLocations(book.fingerprint, locations)}
-        onNavigationLoaded={({ toc }) => onToc(flattenToc(toc))}
-        onSelected={(text, cfiRange) =>
-          onSelection(text?.trim() ? { text: text.trim(), cfiRange, page: currentPage.current } : null)
-        }
-        onPressAnnotation={(annotation) => {
-          const id = (annotation.data as { id?: string } | undefined)?.id;
-          if (id) onPressHighlight(id);
-        }}
-        onSearch={(results: SearchResult[]) => {
-          pendingSearch.current?.(
-            results.map((r, i) => ({ id: `${i}-${r.cfi}`, excerpt: r.excerpt.trim(), cfi: r.cfi })),
-          );
-          pendingSearch.current = null;
-        }}
-        onWebViewMessage={(event: { type?: string; text?: string | null }) => {
-          if (event?.type === 'lectoraText') {
-            pendingText.current?.(event.text ?? null);
-            pendingText.current = null;
-          }
-        }}
-        onDisplayError={(reason) => onError(`No se pudo abrir el EPUB: ${reason}`)}
-      />
+      {/* El libro ocupa exactamente el área medida: se adapta a cualquier pantalla */}
+      {/* onTouchStart solo observa el toque: epub.js no da la x en onSingleTap */}
+      <View style={{ flex: 1 }} onLayout={onLayout} onTouchStart={(e) => (tapX.current = e.nativeEvent.pageX)}>
+        {size ? (
+          <Reader
+            src={uri}
+            fileSystem={useFileSystem}
+            width={size.width}
+            height={size.height}
+            initialLocation={initial?.cfi ?? undefined}
+            initialLocations={cachedLocations ?? undefined}
+            defaultTheme={epubTheme}
+            flow="paginated"
+            charactersPerLocation={CHARS_PER_LOCATION}
+            enableSwipe
+            enableSelection
+            onSingleTap={() => onTap(tapX.current)}
+            renderLoadingFileComponent={() => <Loading color={theme.accent} bg={theme.background} />}
+            renderOpeningBookComponent={() => <Loading color={theme.accent} bg={theme.background} />}
+            onReady={(total, loc, progress) => {
+              setReady(true);
+              initialHighlights.forEach(drawHighlight);
+              report(total, loc, progress);
+            }}
+            onLocationChange={(total, loc) => report(total, loc, 0)}
+            onLocationsReady={(_key, locations) => writeLocations(book.fingerprint, locations)}
+            onNavigationLoaded={({ toc }) => onToc(flattenToc(toc))}
+            onSelected={(text, cfiRange) =>
+              onSelection(text?.trim() ? { text: text.trim(), cfiRange, page: currentPage.current } : null)
+            }
+            onPressAnnotation={(annotation) => {
+              const id = (annotation.data as { id?: string } | undefined)?.id;
+              if (id) onPressHighlight(id);
+            }}
+            onSearch={(results: SearchResult[]) => {
+              pendingSearch.current?.(
+                results.map((r, i) => ({ id: `${i}-${r.cfi}`, excerpt: r.excerpt.trim(), cfi: r.cfi })),
+              );
+              pendingSearch.current = null;
+            }}
+            onWebViewMessage={(event: { type?: string; text?: string | null }) => {
+              if (event?.type === 'lectoraText') {
+                pendingText.current?.(event.text ?? null);
+                pendingText.current = null;
+              }
+            }}
+            onDisplayError={(reason) => onError(`No se pudo abrir el EPUB: ${reason}`)}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }

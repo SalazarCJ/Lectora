@@ -55,6 +55,9 @@ export const CAPABILITIES: Record<Book['format'], EngineCapabilities> = {
 /** Control imperativo del motor desde el menú (índice, búsqueda, TTS, deslizador…). */
 export type ReaderEngineHandle = {
   goToPage: (page: number) => void;
+  /** Página (o pantalla, en TXT) siguiente / anterior: zonas táctiles. */
+  next: () => void;
+  prev: () => void;
   goToTocItem: (item: TocItem) => void;
   goToSearchHit: (hit: SearchHit) => void;
   goToAnnotation: (a: { page: number | null; cfi: string | null }) => void;
@@ -87,8 +90,11 @@ export type ReaderEngineProps = {
   onToc: (items: TocItem[]) => void;
   onSelection: (sel: TextSelection | null) => void;
   onPressHighlight: (highlightId: string) => void;
-  /** Toque simple: muestra u oculta el menú flotante. */
-  onToggleChrome: () => void;
+  /**
+   * Toque simple. `pageX` es la coordenada horizontal en pantalla (null si el motor no la
+   * conoce); la pantalla decide si pasa página o muestra el menú según las zonas táctiles.
+   */
+  onTap: (pageX: number | null) => void;
   onError: (message: string) => void;
   ref?: Ref<ReaderEngineHandle>;
 };

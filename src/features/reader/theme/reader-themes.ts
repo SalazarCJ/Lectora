@@ -110,6 +110,10 @@ export function epubTypographyCss(t: EpubTypography, fontFaceCss = ''): string {
     `body { line-height: ${t.lineHeight} !important; ${family ? `font-family: ${family} !important;` : ''} }`,
     `p, li, blockquote, dd, div { line-height: ${t.lineHeight} !important; }`,
     family ? `p, li, span, div, blockquote, h1, h2, h3, h4, h5, h6, a, em, i, b, strong { font-family: ${family} !important; }` : '',
+    // Que nada se salga del ancho de la pantalla (palabras largas, URLs, código, tablas)
+    'body { overflow-wrap: break-word; word-wrap: break-word; }',
+    'pre { white-space: pre-wrap !important; }',
+    'table, img, svg, video { max-width: 100% !important; }',
   ].join('\n');
 }
 

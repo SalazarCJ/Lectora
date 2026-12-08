@@ -2,12 +2,13 @@ import { FlashList, type FlashListRef, type ViewToken } from '@shopify/flash-lis
 import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { listComicPages } from '@/features/library/parsers/cbz';
 import { ZipArchive } from '@/features/library/parsers/zip';
 import { openFileSource, type OpenedSource } from '@/features/library/services/file-source';
 
+import { useContainerSize } from '../hooks/use-container-size.ts';
 import { percentageFromPage } from '../services/progress-math.ts';
 import { type ReaderEngineProps } from './types.ts';
 
@@ -18,8 +19,10 @@ const PREFETCH = 2;
  * Cómic CBZ: una página por pantalla, deslizando en horizontal. Solo se descomprimen las
  * páginas cercanas a la actual (a la caché), así un CBZ de 300 MB abre al instante.
  */
-export function CbzReader({ book, uri, initial, theme, onPosition, onToggleChrome, onError, ref }: ReaderEngineProps) {
-  const { width, height } = useWindowDimensions();
+export function CbzReader({ book, uri, initial, theme, onPosition, onTap, onError, ref }: ReaderEngineProps) {
+  const { size, onLayout } = useContainerSize();
+  const width = size?.width ?? 0;
+  const height = size?.height ?? 0;
   const [pages, setPages] = useState<string[] | null>(null);
   const [images, setImages] = useState<Record<number, string>>({});
   const archive = useRef<{ zip: ZipArchive; opened: OpenedSource } | null>(null);
@@ -29,14 +32,16 @@ export function CbzReader({ book, uri, initial, theme, onPosition, onToggleChrom
   const list = useRef<FlashListRef<string>>(null);
 
   useImperativeHandle(ref, () => {
-    const go = (page: number) => {
+    const go = (page: number, animated = false) => {
       const total = pagesRef.current?.length ?? 0;
       if (!total) return;
       const index = Math.max(0, Math.min(total - 1, Math.round(page) - 1));
-      list.current?.scrollToIndex({ index, animated: false });
+      list.current?.scrollToIndex({ index, animated });
     };
     return {
-      goToPage: go,
+      goToPage: (page) => go(page),
+      next: () => go(current.current + 1, true),
+      prev: () => go(current.current - 1, true),
       goToTocItem: (item) => item.page && go(item.page),
       goToSearchHit: (hit) => hit.page && go(hit.page),
       goToAnnotation: (a) => a.page && go(a.page),
@@ -129,36 +134,41 @@ export function CbzReader({ book, uri, initial, theme, onPosition, onToggleChrom
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.background }}>
-      <FlashList
-        ref={list}
-        data={pages}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        keyExtractor={(n) => n}
-        initialScrollIndex={Math.max(0, Math.min(pages.length - 1, (initial?.page ?? 1) - 1))}
-        onViewableItemsChanged={onViewable}
-        viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
-        extraData={images}
-        renderItem={({ index }) => (
-          <Pressable onPress={onToggleChrome} style={{ width, height }} accessibilityLabel={`Página ${index + 1}`}>
-            {images[index] ? (
-              <Image
-                source={{ uri: images[index] }}
-                style={{ width, height }}
-                contentFit="contain"
-                cachePolicy="memory"
-                recyclingKey={`${book.id}-${index}`}
-              />
-            ) : (
-              <View style={{ width, height }} className="items-center justify-center">
-                <ActivityIndicator color={theme.accent} />
-              </View>
-            )}
-          </Pressable>
-        )}
-      />
+    <View style={{ flex: 1, backgroundColor: theme.background }} onLayout={onLayout}>
+      {size ? (
+        <FlashList
+          key={`${width}x${height}`} // al girar, cada página vuelve a ocupar la pantalla entera
+          ref={list}
+          data={pages}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          keyExtractor={(n) => n}
+          initialScrollIndex={Math.max(0, Math.min(pages.length - 1, current.current - 1))}
+          onViewableItemsChanged={onViewable}
+          viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
+          extraData={images}
+          renderItem={({ index }) => (
+            <Pressable
+                onPress={(e) => onTap(e.nativeEvent.pageX)}
+                style={{ width, height }} accessibilityLabel={`Página ${index + 1}`}>
+              {images[index] ? (
+                <Image
+                  source={{ uri: images[index] }}
+                  style={{ width, height }}
+                  contentFit="contain"
+                  cachePolicy="memory"
+                  recyclingKey={`${book.id}-${index}`}
+                />
+              ) : (
+                <View style={{ width, height }} className="items-center justify-center">
+                  <ActivityIndicator color={theme.accent} />
+                </View>
+              )}
+            </Pressable>
+          )}
+        />
+      ) : null}
     </View>
   );
 }
