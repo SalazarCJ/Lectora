@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   chapterKeyAt,
   formatRemaining,
+  pdfSideInset,
   sleepTimerExpired,
   startSleepTimer,
   tapAction,
@@ -63,5 +64,19 @@ describe('capítulo actual', () => {
   it('sin índice no se sabe', () => {
     assert.equal(chapterKeyAt({ page: 5 }, []), null);
     assert.equal(chapterKeyAt(null, toc), null);
+  });
+});
+
+describe('encuadre del PDF', () => {
+  it('sin margen en móvil ni con medidas inválidas', () => {
+    assert.equal(pdfSideInset(390), 0);
+    assert.equal(pdfSideInset(599), 0);
+    assert.equal(pdfSideInset(0), 0);
+    assert.equal(pdfSideInset(Number.NaN), 0);
+  });
+  it('margen moderado y acotado en pantallas anchas', () => {
+    assert.equal(pdfSideInset(600), 24);
+    assert.equal(pdfSideInset(820), 33);
+    assert.equal(pdfSideInset(1366), 48);
   });
 });

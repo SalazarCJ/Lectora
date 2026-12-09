@@ -85,3 +85,19 @@ export function chapterKeyAt(
   if (key == null && toc.some((t) => t.page != null)) key = 'toc:start';
   return key;
 }
+
+// --- Encuadre del PDF ---------------------------------------------------------------
+
+/** Por debajo de este ancho (móvil en vertical) la página ocupa todo el ancho. */
+export const PDF_INSET_MIN_WIDTH = 600;
+
+/**
+ * Margen lateral (en dp, a cada lado) alrededor de la página PDF ajustada al ancho.
+ * En móvil es 0: los PDF ya traen su propio margen blanco y cada punto de ancho cuenta
+ * para leer. En tablet o en horizontal se deja un margen moderado para que la página se
+ * vea como una hoja centrada y no pegada a los bordes.
+ */
+export function pdfSideInset(containerWidth: number): number {
+  if (!(containerWidth >= PDF_INSET_MIN_WIDTH)) return 0;
+  return Math.min(48, Math.max(16, Math.round(containerWidth * 0.04)));
+}
