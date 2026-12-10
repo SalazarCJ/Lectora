@@ -2,6 +2,11 @@
 
 Lector de libros multi-formato (PDF, EPUB, MOBI/AZW3, CBZ, TXT) con Expo SDK 58, offline-first (SQLite + Drizzle). Todo se guarda en el dispositivo; no hay sincronización en la nube.
 
+
+https://github.com/user-attachments/assets/6d3932de-a1c0-4a4a-a50c-67cc6664ac72
+
+
+
 ## Requisitos
 
 - Node 20+ y un **development build**: la app usa módulos nativos (`react-native-pdf-thumbnail`, `expo-sqlite`…), así que **no funciona en Expo Go**.
