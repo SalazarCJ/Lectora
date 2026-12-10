@@ -1,4 +1,4 @@
-import { CryptoDigestAlgorithm, digest } from 'expo-crypto';
+import { CryptoDigestAlgorithm, digest, digestStringAsync } from 'expo-crypto';
 import { type File, type FileHandle, FileMode } from 'expo-file-system';
 
 import { type ByteSource } from '../parsers/byte-source.ts';
@@ -109,4 +109,12 @@ class TextEncoderLite {
     for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i) & 0x7f;
     return out;
   }
+}
+
+/**
+ * Huella de una carpeta de imágenes: `img1:<sha256 de "nombre:tamaño" de sus imágenes>`.
+ * No depende de la ruta, así que mover o renombrar la carpeta conserva el progreso.
+ */
+export async function fingerprintImageFolder(seed: string): Promise<string> {
+  return `img1:${await digestStringAsync(CryptoDigestAlgorithm.SHA256, seed)}`;
 }

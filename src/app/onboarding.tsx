@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { pickFolderAndChooseScope } from '@/features/library/folders/pick-folder';
 import { startLibraryScan } from '@/features/library/hooks/use-library-scan';
 import { LibraryRootsService } from '@/features/library/services/library-roots.service';
 
@@ -15,10 +16,8 @@ export default function Onboarding() {
     setBusy(true);
     setError(null);
     try {
-      const root = await LibraryRootsService.pick();
-      if (!root) return;
-      startLibraryScan(); // sigue en segundo plano; la biblioteca muestra el progreso
-      router.replace('/library');
+      // Después se elige el alcance: toda la carpeta o solo algunas subcarpetas
+      await pickFolderAndChooseScope('onboarding');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

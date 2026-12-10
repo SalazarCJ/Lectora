@@ -1,10 +1,11 @@
-import { eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { useIsFocused } from 'expo-router';
 
 import { db } from '@/db/client';
 import { books, readingProgress } from '@/db/schema';
 import { useLiveSelect } from '@/db/use-live-select';
 
+import { cleanDisplayText, displayTextOr } from '../parsers/display-text.ts';
 import { type LibraryItem } from '../selectors/library-selectors.ts';
 
 const EMPTY: LibraryItem[] = [];
@@ -20,6 +21,8 @@ async function loadLibrary(): Promise<LibraryItem[]> {
       status: books.status,
       isFavorite: books.isFavorite,
       isMissing: books.isMissing,
+      rootId: books.rootId,
+      relativePath: books.relativePath,
       totalPages: books.totalPages,
       addedAt: books.addedAt,
       coverPath: books.coverPath,
@@ -32,11 +35,15 @@ async function loadLibrary(): Promise<LibraryItem[]> {
     })
     .from(books)
     .leftJoin(readingProgress, eq(readingProgress.bookId, books.id))
-    .where(isNull(books.deletedAt))
+    // Los ocultos por el usuario no salen en la estantería (se gestionan en Carpetas escaneadas)
+    .where(and(isNull(books.deletedAt), eq(books.isHidden, false)))
     .all();
 
   return rows.map(({ pCurrentPage, pTotalPages, pPercentage, pLastReadAt, pDeletedAt, ...b }) => ({
     ...b,
+    // Títulos guardados antes de la limpieza (o con caracteres que salen como recuadro)
+    title: displayTextOr(b.title, b.fileName),
+    author: cleanDisplayText(b.author) || null,
     progress:
       pPercentage != null && pDeletedAt == null
         ? {

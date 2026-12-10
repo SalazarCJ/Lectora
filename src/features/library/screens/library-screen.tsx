@@ -1,6 +1,6 @@
 import { FlashList } from '@shopify/flash-list';
-import { router } from 'expo-router';
-import { ChartColumn, FolderPlus, Grid2x2, Grid3x3, SearchX } from 'lucide-react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { ChartColumn, FolderTree, Grid2x2, Grid3x3, SearchX, TriangleExclamationPoint } from 'lucide-react-native';
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import { useMMKVNumber, useMMKVString } from 'react-native-mmkv';
@@ -8,10 +8,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrefKeys, prefs } from '@/lib/storage';
 
+import { BookActionsSheet } from '../components/book-actions-sheet.tsx';
 import { BookCard } from '../components/book-card.tsx';
 import { BookPreviewSheet } from '../components/book-preview-sheet.tsx';
 import { FilterChips, SearchBar } from '../components/library-toolbar.tsx';
 import { ScanBanner } from '../components/scan-banner.tsx';
+import { pickFolderAndChooseScope } from '../folders/pick-folder.ts';
+import { type BookMenuActionId } from '../selectors/book-menu.ts';
 import { useLibraryBooks } from '../hooks/use-library-books.ts';
 import { startLibraryScan, useLibraryScan } from '../hooks/use-library-scan.ts';
 import {
@@ -23,13 +26,16 @@ import {
   selectLibrary,
 } from '../selectors/library-selectors.ts';
 import { BookActions } from '../services/book-actions.ts';
-import { LibraryRootsService } from '../services/library-roots.service.ts';
+import { BookFiles } from '../services/book-files.service.ts';
 
 const H_PADDING = 20;
 const GAP = 14;
 
 /** Un escaneo automático por sesión para detectar libros nuevos; el resto es manual. */
 let scannedThisSession = false;
+/** Comprobación ligera de archivos (¿siguen en disco?) al volver a la biblioteca. */
+const VERIFY_EVERY_MS = 60_000;
+let lastVerifyAt = 0;
 
 export function LibraryScreen() {
   const dark = useColorScheme() === 'dark';
@@ -49,9 +55,19 @@ export function LibraryScreen() {
   useEffect(() => {
     if (!scannedThisSession) {
       scannedThisSession = true;
+      lastVerifyAt = Date.now(); // el escaneo ya comprueba los archivos
       startLibraryScan();
     }
   }, []);
+
+  // Al volver a la biblioteca (p. ej. tras borrar o mover archivos con otra app)
+  useFocusEffect(
+    useCallback(() => {
+      if (scanning || Date.now() - lastVerifyAt < VERIFY_EVERY_MS) return;
+      lastVerifyAt = Date.now();
+      BookFiles.verifyAll().catch(() => undefined);
+    }, [scanning]),
+  );
 
   // Teléfonos: 2 o 3 columnas a elección del usuario. Tablets: según el ancho.
   const phoneColumns = columnsPref === 2 ? 2 : 3;
@@ -68,30 +84,67 @@ export function LibraryScreen() {
 
   const openPreview = useCallback((item: LibraryItem) => setPreviewId(item.id), []);
   const closePreview = useCallback(() => setPreviewId(null), []);
-  const readBook = useCallback((item: LibraryItem) => {
+  const readBook = useCallback(async (item: LibraryItem) => {
+    // Antes de abrir: ¿sigue el archivo ahí? Si no, se marca y no se abre un visor roto
+    if (!(await BookFiles.verifyOne(item.id))) {
+      Alert.alert(
+        'Archivo eliminado',
+        `«${item.title}» ya no está en su carpeta: se movió o se eliminó del teléfono. Tu progreso se conserva por si vuelve.`,
+        [
+          { text: 'Ver carpetas', onPress: () => (setPreviewId(null), router.push('/folders')) },
+          { text: 'Aceptar', style: 'cancel' },
+        ],
+      );
+      return;
+    }
     setPreviewId(null);
     router.push({ pathname: '/reader/[bookId]', params: { bookId: item.id } });
   }, []);
 
-  const showActions = useCallback((item: LibraryItem) => {
-    const finished = readingStateOf(item) === 'finished';
-    Alert.alert(item.title, item.author ?? undefined, [
-      {
-        text: item.isFavorite ? 'Quitar de favoritos' : 'Añadir a favoritos',
-        onPress: () => BookActions.setFavorite(item.id, !item.isFavorite),
-      },
-      {
-        text: finished ? 'Marcar como no leído' : 'Marcar como terminado',
-        onPress: () => (finished ? BookActions.markUnread(item.id) : BookActions.markFinished(item.id)),
-      },
-      { text: 'Cancelar', style: 'cancel' },
-    ]);
-  }, []);
+  // Al abrir la vista previa también se comprueba (el botón "Leer" se cambia por el aviso)
+  useEffect(() => {
+    if (previewId) BookFiles.verifyOne(previewId).catch(() => undefined);
+  }, [previewId]);
 
-  async function addFolder() {
-    const root = await LibraryRootsService.pick();
-    if (root) startLibraryScan();
+  // Menú contextual (mantener pulsado). Cerrarlo no cambia nada: solo las acciones elegidas.
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const menuItem = useMemo(() => items.find((i) => i.id === menuId) ?? null, [items, menuId]);
+  const showActions = useCallback((item: LibraryItem) => setMenuId(item.id), []);
+  const closeMenu = useCallback(() => setMenuId(null), []);
+
+  const onMenuAction = useCallback(
+    (id: BookMenuActionId, item: LibraryItem) => {
+      switch (id) {
+        case 'open':
+          readBook(item);
+          break;
+        case 'details':
+          // Se espera a que se cierre el menú antes de abrir la otra hoja
+          setTimeout(() => setPreviewId(item.id), 280);
+          break;
+        case 'favorite':
+          BookActions.setFavorite(item.id, !item.isFavorite);
+          break;
+        case 'finished':
+          if (readingStateOf(item) === 'finished') BookActions.markUnread(item.id);
+          else BookActions.markFinished(item.id);
+          break;
+        case 'folder':
+          router.push({ pathname: '/folders', params: { expand: item.rootId ?? '' } });
+          break;
+        case 'hide':
+          setTimeout(() => confirmHide(item), 280);
+          break;
+      }
+    },
+    [readBook],
+  );
+
+  function addFolder() {
+    pickFolderAndChooseScope('library');
   }
+
+  const missingCount = useMemo(() => items.filter((i) => i.isMissing).length, [items]);
 
   const muted = dark ? '#9C978F' : '#6B6862';
   const showToolbar = items.length > 0;
@@ -113,8 +166,8 @@ export function LibraryScreen() {
           <HeaderButton label="Estadísticas de lectura" onPress={() => router.push('/stats')}>
             <ChartColumn size={21} color={muted} />
           </HeaderButton>
-          <HeaderButton label="Añadir carpeta" onPress={addFolder}>
-            <FolderPlus size={21} color={muted} />
+          <HeaderButton label="Carpetas escaneadas" onPress={() => router.push('/folders')}>
+            <FolderTree size={21} color={muted} />
           </HeaderButton>
         </View>
       </View>
@@ -127,8 +180,23 @@ export function LibraryScreen() {
       ) : null}
 
       <View className={scanning || progress.unavailableRoots.length || progress.phase === 'error' ? 'pb-3' : ''}>
-        <ScanBanner progress={progress} scanning={scanning} onCancel={cancel} onRepick={addFolder} />
+        <ScanBanner progress={progress} scanning={scanning} onCancel={cancel} onRepick={() => router.push('/folders')} />
       </View>
+
+      {missingCount > 0 && !scanning ? (
+        <Pressable
+          onPress={() => router.push('/folders')}
+          accessibilityRole="button"
+          className="mx-5 mb-3 flex-row items-center gap-2 rounded-xl bg-red-50 p-3 active:opacity-80 dark:bg-red-950/40">
+          <TriangleExclamationPoint size={18} color="#B42318" />
+          <Text className="flex-1 text-sm text-red-900 dark:text-red-200">
+            {missingCount === 1
+              ? '1 libro se movió o se eliminó del teléfono.'
+              : `${missingCount} libros se movieron o se eliminaron del teléfono.`}{' '}
+            <Text className="font-semibold">Ver</Text>
+          </Text>
+        </Pressable>
+      ) : null}
 
       <FlashList
         key={columns} // cambiar columnas obliga a recalcular el layout
@@ -159,7 +227,19 @@ export function LibraryScreen() {
       />
 
       <BookPreviewSheet item={preview} dark={dark} onRead={readBook} onClose={closePreview} />
+      <BookActionsSheet item={menuItem} dark={dark} onAction={onMenuAction} onClose={closeMenu} />
     </SafeAreaView>
+  );
+}
+
+function confirmHide(item: LibraryItem) {
+  Alert.alert(
+    `¿Ocultar «${item.title}»?`,
+    'Dejará de verse en la biblioteca. El archivo sigue en tu teléfono y tu progreso se guarda: puedes volver a mostrarlo desde Carpetas escaneadas.',
+    [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Ocultar', onPress: () => BookActions.hide(item.id) },
+    ],
   );
 }
 
@@ -200,6 +280,8 @@ function EmptyState({
         unread: 'Has empezado todos tus libros.',
         finished: 'Aún no has terminado ningún libro.',
         favorites: 'Mantén pulsado un libro para añadirlo a favoritos.',
+        comics:
+          'No hay cómics ni carpetas de imágenes. Añade una carpeta con archivos CBZ, CBR, ZIP, RAR o con imágenes (JPG, PNG, WebP…).',
       }[filter];
   return (
     <View className="mt-20 items-center gap-3 px-10">

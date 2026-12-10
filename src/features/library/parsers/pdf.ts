@@ -1,4 +1,5 @@
 import { type ByteSource } from './byte-source.ts';
+import { cleanDisplayText, pdfDocDecode } from './display-text.ts';
 import { type ParsedBookMetadata } from './types.ts';
 import { utf8 } from './zip.ts';
 
@@ -48,7 +49,7 @@ export function extractPdfInfo(text: string): Pick<ParsedBookMetadata, 'title' |
   }
 
   const title = cleanTitle(readInfoString(text, 'Title'));
-  const author = readInfoString(text, 'Author');
+  const author = cleanDisplayText(readInfoString(text, 'Author'));
 
   return { title, author: author || undefined, pageCount };
 }
@@ -111,13 +112,13 @@ function decodeTextString(bytes: string): string {
     for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i) & 0xff;
     return utf8(arr);
   }
-  return bytes;
+  return pdfDocDecode(bytes);
 }
 
 /** Descarta títulos basura típicos que ponen los programas de maquetación. */
 function cleanTitle(title: string | undefined): string | undefined {
   if (!title) return undefined;
-  const t = title.replace(/\s+/g, ' ').trim();
+  const t = cleanDisplayText(title);
   if (t.length < 2) return undefined;
   if (/^(untitled|sin t[ií]tulo|microsoft word\b|document\d*$)/i.test(t)) return undefined;
   if (/\.(docx?|pdf|indd|odt|rtf|tex|qxd|pages)$/i.test(t)) return undefined;

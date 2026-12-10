@@ -9,6 +9,9 @@ const EXT_TO_FORMAT: Record<string, BookFormat> = {
   azw3: 'mobi',
   azw: 'mobi',
   prc: 'mobi',
+  cbr: 'cbr',
+  rar: 'cbr',
+  zip: 'zip',
 };
 
 export const SUPPORTED_EXTENSIONS = Object.keys(EXT_TO_FORMAT);

@@ -1,6 +1,6 @@
 import { Text, View } from 'react-native';
 
-import { type BookFormat } from '../parsers/formats.ts';
+import { type BookFormat, formatLabel } from '../parsers/formats.ts';
 import { paletteFor } from '../parsers/generated-cover.ts';
 
 type Props = {
@@ -43,7 +43,7 @@ export function TypographicCover({ title, author, format, width }: Props) {
         <Text
           style={{ color: palette.accent, fontSize: 8 * s, letterSpacing: 1.5 * s }}
           className="font-bold uppercase">
-          {format}
+          {formatLabel(format)}
         </Text>
       </View>
     </View>

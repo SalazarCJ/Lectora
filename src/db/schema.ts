@@ -71,6 +71,10 @@ export const books = sqliteTable(
     isFavorite: integer('is_favorite', { mode: 'boolean' }).notNull().default(false),
     /** El archivo no apareció en el último escaneo (se conserva el progreso). */
     isMissing: integer('is_missing', { mode: 'boolean' }).notNull().default(false),
+    /** Desde cuándo falta el archivo (para avisar de movidos/eliminados). null si está. */
+    missingSince: integer('missing_since'),
+    /** Oculto por el usuario: no sale en la biblioteca, pero el archivo y el progreso siguen. */
+    isHidden: integer('is_hidden', { mode: 'boolean' }).notNull().default(false),
 
     cloudBackup: text('cloud_backup', { enum: CLOUD_BACKUP_STATES }).notNull().default('none'),
     storagePath: text('storage_path'),

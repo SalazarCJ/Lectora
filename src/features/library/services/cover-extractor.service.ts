@@ -8,7 +8,9 @@ import { type BookFormat } from '../parsers/formats.ts';
 import { parseMobi } from '../parsers/mobi.ts';
 import { parsePdf } from '../parsers/pdf.ts';
 import { type ParsedBookMetadata } from '../parsers/types.ts';
+import { sniffImage } from '../parsers/byte-source.ts';
 import { withFileSource } from './file-source.ts';
+import { listFolderImages } from './image-folder.ts';
 
 export type ExtractedBook = Omit<ParsedBookMetadata, 'cover'> & {
   /** file:// de la portada guardada, o null si hay que usar la portada tipográfica. */
@@ -42,6 +44,7 @@ export const CoverExtractorService = {
    * que haya podido leer y `coverPath: null` para que la UI use la portada tipográfica.
    */
   async extract(fileUri: string, format: BookFormat, fingerprint: string): Promise<ExtractedBook> {
+    if (format === 'images') return extractImageFolder(fileUri, fingerprint);
     const file = new File(fileUri);
 
     let meta: ParsedBookMetadata = {};
@@ -101,14 +104,38 @@ async function parseByFormat(format: BookFormat, source: ByteSource): Promise<Pa
     case 'epub':
       return parseEpub(source);
     case 'cbz':
+    case 'cbr':
+    case 'zip':
+      // El tipo real (ZIP o RAR) se detecta por los bytes, no por la extensión
       return parseCbz(source);
     case 'mobi':
       return parseMobi(source);
     case 'pdf':
       return parsePdf(source);
     case 'txt':
+    case 'images':
       return {};
   }
+}
+
+/** Carpeta de imágenes: nº de páginas y la primera imagen como portada. */
+async function extractImageFolder(dirUri: string, fingerprint: string): Promise<ExtractedBook> {
+  const images = await listFolderImages(dirUri);
+  let coverPath: string | null = null;
+  if (images.length) {
+    try {
+      const bytes = await new File(images[0].uri).bytes();
+      const type = sniffImage(bytes);
+      if (type) {
+        const dest = new File(coversDirectory(), coverFileName(fingerprint, type.ext));
+        await dest.write(bytes);
+        coverPath = dest.uri;
+      }
+    } catch (e) {
+      console.warn(`[covers] portada de carpeta no disponible: ${String(e)}`);
+    }
+  }
+  return { pageCount: images.length || undefined, coverPath };
 }
 
 /**

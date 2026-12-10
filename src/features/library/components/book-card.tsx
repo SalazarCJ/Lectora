@@ -3,6 +3,7 @@ import { Heart } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { formatLabel } from '../parsers/formats.ts';
 import { type LibraryItem, pageLabelOf, percentOf, readingStateOf } from '../selectors/library-selectors.ts';
 import { TypographicCover } from './typographic-cover.tsx';
 
@@ -25,11 +26,11 @@ export const BookCard = memo(function BookCard({ item, width, onPress, onLongPre
   const a11y = [
     item.title,
     item.author,
-    item.format.toUpperCase(),
+    formatLabel(item.format),
     state === 'finished' ? 'terminado' : state === 'reading' ? `${percent}% leído` : 'sin empezar',
     pageLabel,
     item.isFavorite ? 'favorito' : null,
-    item.isMissing ? 'archivo no disponible' : null,
+    item.isMissing ? 'archivo eliminado, no se puede abrir' : null,
   ]
     .filter(Boolean)
     .join(', ');
@@ -63,7 +64,7 @@ export const BookCard = memo(function BookCard({ item, width, onPress, onLongPre
 
         {/* Formato */}
         <View className="absolute left-1.5 top-1.5 rounded bg-black/60 px-1.5 py-0.5">
-          <Text className="text-[9px] font-bold uppercase tracking-wider text-white">{item.format}</Text>
+          <Text className="text-[9px] font-bold uppercase tracking-wider text-white">{formatLabel(item.format)}</Text>
         </View>
 
         {item.isFavorite ? (
@@ -93,9 +94,11 @@ export const BookCard = memo(function BookCard({ item, width, onPress, onLongPre
 
         <Text
           numberOfLines={1}
-          className={`mt-0.5 text-xs font-semibold ${state === 'unread' ? 'text-ink-muted' : 'text-accent'}`}>
+          className={`mt-0.5 text-xs font-semibold ${
+            item.isMissing ? 'text-red-700 dark:text-red-300' : state === 'unread' ? 'text-ink-muted' : 'text-accent'
+          }`}>
           {item.isMissing
-            ? 'No disponible'
+            ? 'Archivo eliminado'
             : state === 'finished'
               ? 'Terminado'
               : state === 'reading'

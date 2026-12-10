@@ -5,10 +5,12 @@ import { File } from 'expo-file-system';
 import { db } from '@/db/client';
 import { type Book, books, type LibraryRoot, libraryRoots, type NewBook } from '@/db/schema';
 
+import { cleanDisplayText, displayTextOr } from '../parsers/display-text.ts';
 import { parseFileName } from '../parsers/file-name.ts';
-import { CoverExtractorService } from './cover-extractor.service.ts';
-import { fingerprintSource, withFileSource } from './file-source.ts';
+import { CoverExtractorService, type ExtractedBook } from './cover-extractor.service.ts';
+import { fingerprintImageFolder, fingerprintSource, withFileSource } from './file-source.ts';
 import { FileScannerService, RootUnavailableError, ScanAbortedError, type ScannedFile } from './file-scanner.service.ts';
+import { LibraryCache } from './library-cache.service.ts';
 import { LibraryRootsService } from './library-roots.service.ts';
 
 export type ScanPhase = 'idle' | 'scanning' | 'indexing' | 'extracting' | 'done' | 'error';
@@ -101,8 +103,9 @@ export const LibraryScanService = {
         emit({ extracted: progress.extracted + 1 });
       });
 
-      const all = await db.select({ coverPath: books.coverPath }).from(books).all();
+      const all = await db.select({ coverPath: books.coverPath, fingerprint: books.fingerprint }).from(books).all();
       CoverExtractorService.pruneCovers(new Set(all.map((b) => b.coverPath).filter((p): p is string => !!p)));
+      LibraryCache.pruneMeta(new Set(all.map((b) => b.fingerprint)));
 
       emit({ phase: 'done', currentFile: undefined });
     } catch (e) {
@@ -136,7 +139,10 @@ async function indexRoot(
     if (known && known.fileSize === file.size && known.fileModifiedAt === file.modifiedAt) {
       seen.add(known.id);
       if (known.isMissing || known.rootId !== root.id) {
-        await db.update(books).set({ isMissing: false, rootId: root.id }).where(eq(books.id, known.id));
+        await db
+          .update(books)
+          .set({ isMissing: false, missingSince: null, rootId: root.id })
+          .where(eq(books.id, known.id));
       }
       emit({ indexed: progress.indexed + 1 });
       continue;
@@ -144,7 +150,10 @@ async function indexRoot(
 
     let fingerprint: string;
     try {
-      fingerprint = await withFileSource(new File(file.uri), fingerprintSource);
+      fingerprint =
+        file.format === 'images'
+          ? await fingerprintImageFolder(file.imageSeed ?? file.uri)
+          : await withFileSource(new File(file.uri), fingerprintSource);
     } catch (e) {
       console.warn(`[scan] no se pudo leer ${file.relativePath}: ${String(e)}`);
       emit({ failedFiles: progress.failedFiles + 1, indexed: progress.indexed + 1 });
@@ -159,6 +168,7 @@ async function indexRoot(
       fileSize: file.size,
       fileModifiedAt: file.modifiedAt,
       isMissing: false,
+      missingSince: null,
     } satisfies Partial<NewBook>;
 
     const sameContent = byFingerprint.get(fingerprint);
@@ -180,7 +190,10 @@ async function indexRoot(
       byFingerprint.set(fingerprint, { ...known, fingerprint });
       seen.add(known.id);
     } else {
-      const { title, author } = parseFileName(file.name);
+      // Una carpeta de imágenes no tiene extensión: su nombre es el título tal cual
+      const parsed = file.format === 'images' ? { title: file.name, author: undefined } : parseFileName(file.name);
+      const title = displayTextOr(parsed.title, file.name);
+      const author = cleanDisplayText(parsed.author) || undefined;
       const row: NewBook = {
         id: randomUUID(),
         fingerprint,
@@ -201,10 +214,11 @@ async function indexRoot(
     emit({ indexed: progress.indexed + 1, currentFile: file.relativePath });
   }
 
-  // Libros de esta carpeta que ya no están en disco
+  // Libros de esta carpeta que ya no están en disco: movidos fuera o eliminados
   for (const b of existing) {
     if (b.rootId === root.id && !seen.has(b.id) && !b.isMissing) {
-      await db.update(books).set({ isMissing: true }).where(eq(books.id, b.id));
+      await db.update(books).set({ isMissing: true, missingSince: now }).where(eq(books.id, b.id));
+      LibraryCache.dropWorkingCopy(b);
     }
   }
   await db.update(libraryRoots).set({ lastScanAt: now }).where(eq(libraryRoots.id, root.id));
@@ -212,12 +226,18 @@ async function indexRoot(
 
 /** Extrae metadatos + portada de un libro y actualiza su fila. */
 export async function extractBook(book: Book): Promise<void> {
-  const meta = await CoverExtractorService.extract(book.fileUri, book.format, book.fingerprint);
+  // Mismo contenido ya procesado antes (otra carpeta, re-añadido…): sin abrir el archivo
+  let meta: ExtractedBook | null = LibraryCache.readMeta(book.fingerprint);
+  if (!meta) {
+    meta = await CoverExtractorService.extract(book.fileUri, book.format, book.fingerprint);
+    // Una extracción fallida (sin nada útil) no se guarda: se reintenta en el próximo escaneo
+    if (meta.coverPath || meta.title || meta.pageCount) await LibraryCache.writeMeta(book.fingerprint, meta);
+  }
   await db
     .update(books)
     .set({
-      title: meta.title || book.title,
-      author: meta.author || book.author,
+      title: displayTextOr(meta.title, book.title),
+      author: cleanDisplayText(meta.author) || cleanDisplayText(book.author) || null,
       language: meta.language ?? book.language,
       description: meta.description ?? book.description,
       totalPages: meta.pageCount ?? book.totalPages,

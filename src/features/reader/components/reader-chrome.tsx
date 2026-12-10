@@ -7,6 +7,7 @@ import {
   Headphones,
   Moon,
   Search,
+  SlidersHorizontal,
   TableOfContents,
   Type,
 } from 'lucide-react-native';
@@ -32,6 +33,8 @@ type Props = {
   appearance: ReactNode;
   /** Panel del temporizador de sueño, ya montado por la pantalla. */
   sleepPanel: ReactNode;
+  /** Panel "Vista" (páginas, sentido, recorte, rotación, orientación), ya montado. */
+  viewPanel: ReactNode;
   sleepTimer: SleepTimer | null;
   onToggleBookmark: () => void;
   onOpenNavigation: () => void;
@@ -54,6 +57,7 @@ export function ReaderChrome({
   bookmarked,
   appearance,
   sleepPanel,
+  viewPanel,
   sleepTimer,
   onToggleBookmark,
   onOpenNavigation,
@@ -62,7 +66,7 @@ export function ReaderChrome({
   onJumpToPage,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const [panel, setPanel] = useState<'none' | 'appearance' | 'sleep'>('none');
+  const [panel, setPanel] = useState<'none' | 'appearance' | 'sleep' | 'view'>('none');
   const [dragPage, setDragPage] = useState<number | null>(null);
   const jumpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -135,6 +139,11 @@ export function ReaderChrome({
             {sleepPanel}
           </Animated.View>
         ) : null}
+        {panel === 'view' ? (
+          <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(100)} className="pb-2">
+            {viewPanel}
+          </Animated.View>
+        ) : null}
 
         {total && total > 1 ? (
           <Host matchContents={{ vertical: true }} style={{ width: '100%' }}>
@@ -167,6 +176,12 @@ export function ReaderChrome({
               />
               {sleepTimer?.kind === 'time' ? <SleepCountdown endsAt={sleepTimer.endsAt} color={theme.accent} /> : null}
             </Pressable>
+            <IconButton
+              label="Vista: páginas, sentido de lectura, recorte, rotación y orientación"
+              expanded={panel === 'view'}
+              onPress={() => setPanel((p) => (p === 'view' ? 'none' : 'view'))}>
+              <SlidersHorizontal size={22} color={panel === 'view' ? theme.accent : theme.text} />
+            </IconButton>
             {capabilities.speech ? (
               <IconButton label="Escuchar (texto a voz)" onPress={onStartSpeech}>
                 <Headphones size={22} color={theme.text} />

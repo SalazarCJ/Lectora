@@ -3,6 +3,7 @@ import { useMMKVNumber, useMMKVString } from 'react-native-mmkv';
 
 import { prefs } from '@/lib/storage';
 
+import { type ComicView, DEFAULT_COMIC_VIEW, sanitizeComicView } from '../services/comic-layout.ts';
 import { TAP_ZONE_MODES, type TapZoneMode } from '../services/ergonomics.ts';
 import { READER_THEMES, type ReaderTheme, type ReaderThemeId } from '../theme/reader-themes.ts';
 
@@ -94,4 +95,49 @@ export const SPEECH_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 export function useSpeechRate(): [number, (r: number) => void] {
   const [rate, setRate] = useMMKVNumber('reader.speechRate', prefs);
   return [rate ?? 1, (r) => setRate(r)];
+}
+
+// --- Vista de páginas (cómics / PDF) -----------------------------------------------------
+
+const LAST_VIEW_KEY = 'reader.view';
+
+function parseView(raw: string | undefined): ComicView | null {
+  if (!raw) return null;
+  try {
+    return sanitizeComicView(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Vista de páginas de ESTE libro (un manga puede ir de derecha a izquierda y un cómic
+ * europeo no). Un libro nuevo hereda la última vista que el usuario eligió.
+ */
+export function useComicView(bookId: string): [ComicView, (patch: Partial<ComicView>) => void] {
+  const [own, setOwn] = useMMKVString(`reader.view.${bookId}`, prefs);
+  const [last, setLast] = useMMKVString(LAST_VIEW_KEY, prefs);
+  const view = useMemo(() => parseView(own) ?? parseView(last) ?? DEFAULT_COMIC_VIEW, [own, last]);
+  const update = (patch: Partial<ComicView>) => {
+    const next = JSON.stringify(sanitizeComicView({ ...view, ...patch }));
+    setOwn(next);
+    setLast(next);
+  };
+  return [view, update];
+}
+
+// --- Orientación de la pantalla ----------------------------------------------------------
+
+export type OrientationLockPref = 'auto' | 'portrait' | 'landscape';
+
+export const ORIENTATION_LOCKS: { id: OrientationLockPref; label: string }[] = [
+  { id: 'auto', label: 'Automática' },
+  { id: 'portrait', label: 'Vertical' },
+  { id: 'landscape', label: 'Horizontal' },
+];
+
+export function useOrientationLockPref(): [OrientationLockPref, (o: OrientationLockPref) => void] {
+  const [value, setValue] = useMMKVString('reader.orientation', prefs);
+  const valid = ORIENTATION_LOCKS.some((o) => o.id === value) ? (value as OrientationLockPref) : 'auto';
+  return [valid, (o) => setValue(o)];
 }

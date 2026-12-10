@@ -2,6 +2,7 @@ import { type Ref } from 'react';
 
 import { type Book, type Highlight } from '@/db/schema';
 
+import { type ComicView } from '../services/comic-layout.ts';
 import { type ReaderPosition } from '../services/progress-math.ts';
 import { type Typography } from '../store/reader-prefs.ts';
 import { type ReaderTheme } from '../theme/reader-themes.ts';
@@ -42,14 +43,36 @@ export type EngineCapabilities = {
   drawHighlights: boolean;
   selection: boolean;
   typography: boolean;
+  /**
+   * Panel "Vista": comic = 1/2 páginas, vertical, sentido, ajuste, recorte y rotación;
+   * pdf = horizontal/vertical y sentido; null = solo el bloqueo de orientación.
+   */
+  viewModes: 'comic' | 'pdf' | null;
+  /** Vista rápida de miniaturas de todas las páginas. */
+  overview: boolean;
+};
+
+const TEXT = { drawHighlights: false, viewModes: null, overview: false } as const;
+const COMIC: EngineCapabilities = {
+  toc: true, // capítulos = subcarpetas internas
+  search: false,
+  speech: false,
+  drawHighlights: false,
+  selection: false,
+  typography: false,
+  viewModes: 'comic',
+  overview: true,
 };
 
 export const CAPABILITIES: Record<Book['format'], EngineCapabilities> = {
-  epub: { toc: true, search: true, speech: true, drawHighlights: true, selection: true, typography: true },
-  pdf: { toc: true, search: false, speech: false, drawHighlights: false, selection: true, typography: false },
-  txt: { toc: true, search: true, speech: true, drawHighlights: false, selection: false, typography: true },
-  cbz: { toc: false, search: false, speech: false, drawHighlights: false, selection: false, typography: false },
-  mobi: { toc: false, search: false, speech: false, drawHighlights: false, selection: false, typography: false },
+  epub: { ...TEXT, toc: true, search: true, speech: true, drawHighlights: true, selection: true, typography: true },
+  pdf: { ...TEXT, toc: true, search: false, speech: false, selection: true, typography: false, viewModes: 'pdf' },
+  txt: { ...TEXT, toc: true, search: true, speech: true, selection: false, typography: true },
+  mobi: { ...TEXT, toc: false, search: false, speech: false, selection: false, typography: false },
+  cbz: COMIC,
+  cbr: COMIC,
+  zip: COMIC,
+  images: COMIC,
 };
 
 /** Control imperativo del motor desde el menú (índice, búsqueda, TTS, deslizador…). */
@@ -73,6 +96,8 @@ export type ReaderEngineHandle = {
   showHighlight?: (h: Highlight) => void;
   hideHighlight?: (h: Highlight) => void;
   clearSelection?: () => void;
+  /** Abre la vista rápida de páginas (cómics). */
+  openOverview?: () => void;
 };
 
 /** Contrato común de los motores de lectura (PDF, EPUB, TXT, CBZ). */
@@ -85,6 +110,8 @@ export type ReaderEngineProps = {
   typography: Typography;
   /** Subrayados existentes al abrir (EPUB los dibuja). */
   initialHighlights: Highlight[];
+  /** Vista de páginas (modo, sentido, ajuste, recorte, rotación). Cómics y, en parte, PDF. */
+  view: ComicView;
   /** Cada cambio de página/posición. El lector lo pasa al auto-guardado. */
   onPosition: (pos: ReaderPosition) => void;
   onToc: (items: TocItem[]) => void;

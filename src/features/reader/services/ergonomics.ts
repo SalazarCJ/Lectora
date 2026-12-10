@@ -34,6 +34,15 @@ export function tapAction(x: number | null, width: number, mode: TapZoneMode): T
   return side === 'left' ? 'prev' : 'next';
 }
 
+/**
+ * En lectura de derecha a izquierda (manga) "siguiente" está a la izquierda: se invierten
+ * las zonas para que tocar el lado hacia el que se avanza pase de página.
+ */
+export function applyReadingDirection(action: TapAction, rtl: boolean): TapAction {
+  if (!rtl || action === 'menu') return action;
+  return action === 'next' ? 'prev' : 'next';
+}
+
 // --- Temporizador de sueño ----------------------------------------------------------
 
 export type SleepOption = 15 | 30 | 45 | 60 | 'chapter';

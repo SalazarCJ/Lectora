@@ -2,10 +2,10 @@
  * Lógica pura de la estantería: estado de lectura, etiquetas de progreso, filtros,
  * búsqueda y orden. Sin React ni SQLite, para poder probarla en Node.
  */
-import { type BookFormat } from '../parsers/formats.ts';
+import { type BookFormat, isImageBook } from '../parsers/formats.ts';
 
 export type ReadingState = 'unread' | 'reading' | 'finished';
-export type LibraryFilter = 'all' | 'reading' | 'unread' | 'finished' | 'favorites';
+export type LibraryFilter = 'all' | 'reading' | 'unread' | 'finished' | 'favorites' | 'comics';
 
 export const LIBRARY_FILTERS: { key: LibraryFilter; label: string }[] = [
   { key: 'all', label: 'Todos' },
@@ -13,6 +13,7 @@ export const LIBRARY_FILTERS: { key: LibraryFilter; label: string }[] = [
   { key: 'unread', label: 'No leídos' },
   { key: 'finished', label: 'Completados' },
   { key: 'favorites', label: 'Favoritos' },
+  { key: 'comics', label: 'Cómics e imágenes' },
 ];
 
 export type LibraryItem = {
@@ -24,6 +25,9 @@ export type LibraryItem = {
   status: 'unread' | 'reading' | 'finished';
   isFavorite: boolean;
   isMissing: boolean;
+  /** Carpeta escaneada y ruta dentro de ella (para "Ver carpeta" en el menú del libro). */
+  rootId?: string | null;
+  relativePath?: string;
   totalPages: number | null;
   addedAt: number;
   coverPath: string | null;
@@ -105,6 +109,8 @@ export function matchesFilter(item: LibraryItem, filter: LibraryFilter): boolean
       return true;
     case 'favorites':
       return item.isFavorite;
+    case 'comics':
+      return isImageBook(item.format);
     default:
       return readingStateOf(item) === filter;
   }
@@ -136,11 +142,19 @@ export function selectLibrary(items: LibraryItem[], filter: LibraryFilter, query
 }
 
 export function countByFilter(items: LibraryItem[]): Record<LibraryFilter, number> {
-  const counts: Record<LibraryFilter, number> = { all: 0, reading: 0, unread: 0, finished: 0, favorites: 0 };
+  const counts: Record<LibraryFilter, number> = {
+    all: 0,
+    reading: 0,
+    unread: 0,
+    finished: 0,
+    favorites: 0,
+    comics: 0,
+  };
   for (const i of items) {
     counts.all++;
     counts[readingStateOf(i)]++;
     if (i.isFavorite) counts.favorites++;
+    if (isImageBook(i.format)) counts.comics++;
   }
   return counts;
 }

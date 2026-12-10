@@ -47,6 +47,7 @@ export function PdfReader({
   uri,
   initial,
   theme,
+  view,
   onPosition,
   onToc,
   onSelection,
@@ -54,6 +55,10 @@ export function PdfReader({
   onError,
   ref,
 }: ReaderEngineProps) {
+  // Panel "Vista": por páginas (horizontal) o continuo vertical; sentido derecha→izquierda
+  const horizontal = view.layout !== 'vertical';
+  const rtl = horizontal && view.direction === 'rtl';
+  const layoutKey = `${horizontal ? 'h' : 'v'}-${rtl ? 'rtl' : 'ltr'}`;
   const pdf = useRef<PdfRef>(null);
   const total = useRef<number | null>(book.totalPages);
   const currentPage = useRef<number>(initial?.page ?? 1);
@@ -67,8 +72,10 @@ export function PdfReader({
 
   // Página en la que arranca cada visor montado. Al girar, el visor nuevo abre donde se iba.
   const [visiblePage, setVisiblePage] = useState(initial?.page ?? 1);
-  const [mount, setMount] = useState({ orientation, page: visiblePage });
-  if (mount.orientation !== orientation) setMount({ orientation, page: visiblePage });
+  const [mount, setMount] = useState({ orientation, layoutKey, page: visiblePage });
+  if (mount.orientation !== orientation || mount.layoutKey !== layoutKey) {
+    setMount({ orientation, layoutKey, page: visiblePage });
+  }
 
   // Sin estado de React para "cargado": un re-render del visor en Android recarga el PDF.
   const shown = useSharedValue(0);
@@ -77,7 +84,7 @@ export function PdfReader({
   useEffect(() => {
     // Al girar se monta un visor nuevo: se oculta hasta que vuelva a estar colocado
     shown.set(0);
-  }, [orientation, shown]);
+  }, [orientation, layoutKey, shown]);
 
   useImperativeHandle(ref, () => {
     const go = (page: number) => {
@@ -116,12 +123,14 @@ export function PdfReader({
       <Animated.View style={[styles.fill, pageStyle]}>
         {size ? (
           <FittedPdf
-            key={orientation}
+            key={`${orientation}-${layoutKey}`}
             pdfRef={pdf}
             uri={uri}
             background={theme.background}
             accent={theme.accent}
             startPage={mount.page}
+            horizontal={horizontal}
+            rtl={rtl}
             onPageSeen={setVisiblePage}
             currentPageRef={currentPage}
             totalRef={total}
@@ -155,6 +164,8 @@ type FittedPdfProps = {
   onLoaded: () => void;
   startPage: number;
   onPageSeen: (page: number) => void;
+  horizontal: boolean;
+  rtl: boolean;
 };
 
 /**
@@ -174,6 +185,8 @@ const FittedPdf = memo(function FittedPdf({
   onLoaded,
   startPage,
   onPageSeen,
+  horizontal,
+  rtl,
 }: FittedPdfProps) {
 
   return (
@@ -181,8 +194,9 @@ const FittedPdf = memo(function FittedPdf({
       ref={pdfRef}
       source={{ uri }}
       page={startPage}
-      horizontal
-      enablePaging
+      horizontal={horizontal}
+      enablePaging={horizontal}
+      enableRTL={rtl}
       fitPolicy={FIT_WIDTH}
       scale={MIN_SCALE}
       minScale={MIN_SCALE}

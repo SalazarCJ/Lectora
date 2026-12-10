@@ -37,7 +37,7 @@ export function asciiAt(b: Uint8Array, o: number, len: number): string {
   return s;
 }
 
-export type ImageType = { mediaType: string; ext: 'jpg' | 'png' | 'gif' | 'webp' };
+export type ImageType = { mediaType: string; ext: 'jpg' | 'png' | 'gif' | 'webp' | 'bmp' | 'tiff' | 'avif' | 'heic' };
 
 /** Detecta el tipo de imagen por sus bytes mágicos. */
 export function sniffImage(b: Uint8Array): ImageType | null {
@@ -48,5 +48,12 @@ export function sniffImage(b: Uint8Array): ImageType | null {
   if (asciiAt(b, 0, 4) === 'GIF8') return { mediaType: 'image/gif', ext: 'gif' };
   if (asciiAt(b, 0, 4) === 'RIFF' && asciiAt(b, 8, 4) === 'WEBP')
     return { mediaType: 'image/webp', ext: 'webp' };
+  if (b[0] === 0x42 && b[1] === 0x4d) return { mediaType: 'image/bmp', ext: 'bmp' };
+  if (asciiAt(b, 0, 4) === 'II*\0' || asciiAt(b, 0, 4) === 'MM\0*') return { mediaType: 'image/tiff', ext: 'tiff' };
+  if (asciiAt(b, 4, 4) === 'ftyp') {
+    const brand = asciiAt(b, 8, 4);
+    if (brand === 'avif' || brand === 'avis') return { mediaType: 'image/avif', ext: 'avif' };
+    if (brand === 'heic' || brand === 'heix' || brand === 'mif1') return { mediaType: 'image/heic', ext: 'heic' };
+  }
   return null;
 }

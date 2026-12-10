@@ -10,6 +10,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { db } from '@/db/client';
 import { type Book, bookmarks as bookmarksTable, books, type HighlightColor, highlights as highlightsTable } from '@/db/schema';
 import { useLiveSelect } from '@/db/use-live-select';
+import { displayTextOr } from '@/features/library/parsers/display-text';
+import { fileExistsAt } from '@/features/library/services/book-files.service';
 
 import { AppearancePanel } from '../components/appearance-panel.tsx';
 import { NavigationSheet } from '../components/navigation-sheet.tsx';
@@ -19,7 +21,8 @@ import { SearchSheet } from '../components/search-sheet.tsx';
 import { SelectionToolbar } from '../components/selection-toolbar.tsx';
 import { SleepOverlay, SleepPanel } from '../components/sleep-timer.tsx';
 import { TtsBar } from '../components/tts-bar.tsx';
-import { CbzReader } from '../engines/cbz-reader.tsx';
+import { ViewPanel } from '../components/view-panel.tsx';
+import { ComicReader } from '../engines/comic-reader.tsx';
 import { EpubReader } from '../engines/epub-reader.tsx';
 import { PdfReader } from '../engines/pdf-reader.tsx';
 import { TxtReader } from '../engines/txt-reader.tsx';
@@ -31,16 +34,23 @@ import {
   type TextSelection,
   type TocItem,
 } from '../engines/types.ts';
+import { useOrientationLock } from '../hooks/use-orientation-lock.ts';
 import { useProgressAutosave } from '../hooks/use-progress-autosave.ts';
 import { useReaderBrightness } from '../hooks/use-reader-brightness.ts';
 import { useSleepTimer } from '../hooks/use-sleep-timer.ts';
 import { useTts } from '../hooks/use-tts.ts';
 import { AnnotationsService } from '../services/annotations.service.ts';
-import { chapterKeyAt, tapAction } from '../services/ergonomics.ts';
+import { applyReadingDirection, chapterKeyAt, tapAction } from '../services/ergonomics.ts';
 import { ensureReadableUri } from '../services/local-copy.ts';
 import { type ReaderPosition } from '../services/progress-math.ts';
 import { ProgressStore } from '../services/progress-store.ts';
-import { useReaderTheme, useTapZoneMode, useTypography } from '../store/reader-prefs.ts';
+import {
+  useComicView,
+  useOrientationLockPref,
+  useReaderTheme,
+  useTapZoneMode,
+  useTypography,
+} from '../store/reader-prefs.ts';
 import { type ReaderTheme } from '../theme/reader-themes.ts';
 
 /** Formatos que necesitan una ruta file:// (visor nativo o WebView). */
@@ -49,10 +59,15 @@ const KEEP_AWAKE_TAG = 'reader';
 
 export function ReaderScreen({ bookId }: { bookId: string }) {
   const book = useMemo(() => db.select().from(books).where(eq(books.id, bookId)).get() ?? null, [bookId]);
+  // Se comprueba una vez al abrir: si el archivo ya no está no se monta ningún visor
+  const [fileGone] = useState(() => !!book && (book.isMissing || !fileExistsAt(book.fileUri)));
   const [theme, setTheme] = useReaderTheme();
   const [typography, setTypography] = useTypography();
   const { brightness, setBrightness } = useReaderBrightness();
   const [tapMode, setTapMode] = useTapZoneMode();
+  const [view, setView] = useComicView(bookId);
+  const [orientationPref, setOrientationPref] = useOrientationLockPref();
+  useOrientationLock(orientationPref);
   const engine = useRef<ReaderEngineHandle>(null);
   const caps = CAPABILITIES[book?.format ?? 'mobi'];
 
@@ -112,12 +127,22 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
     };
   }, [asleep]);
 
+  // Archivo movido o eliminado: se marca para que la biblioteca lo muestre como tal
+  useEffect(() => {
+    if (book && fileGone && !book.isMissing) {
+      db.update(books)
+        .set({ isMissing: true, missingSince: Date.now() })
+        .where(eq(books.id, book.id))
+        .run();
+    }
+  }, [book, fileGone]);
+
   // TXT y CBZ se leen con expo-file-system directamente (admite content://)
-  const directUri = book && !NEEDS_FILE_URI.has(book.format) ? book.fileUri : null;
+  const directUri = book && !fileGone && !NEEDS_FILE_URI.has(book.format) ? book.fileUri : null;
   const engineUri = directUri ?? uri;
 
   useEffect(() => {
-    if (!book || !NEEDS_FILE_URI.has(book.format)) return;
+    if (!book || fileGone || !NEEDS_FILE_URI.has(book.format)) return;
     let cancelled = false;
     ensureReadableUri(book, () => setCopying(true))
       .then((u) => !cancelled && setUri(u))
@@ -126,7 +151,7 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [book]);
+  }, [book, fileGone]);
 
   // El menú se muestra al abrir y se oculta solo para dejar la página limpia
   useEffect(() => {
@@ -152,13 +177,20 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
   // según la zona tocada. Refs para que el callback sea estable (el motor está memoizado).
   const chromeRef = useRef(chrome);
   const tapModeRef = useRef(tapMode);
+  // De derecha a izquierda (manga o PDF por páginas) se avanza tocando la izquierda
+  const rtl = view.direction === 'rtl' && view.layout !== 'vertical' && caps.viewModes != null;
+  const rtlRef = useRef(rtl);
   useEffect(() => {
     chromeRef.current = chrome;
     tapModeRef.current = tapMode;
+    rtlRef.current = rtl;
   });
   const onTap = useCallback((pageX: number | null) => {
     if (chromeRef.current) return setChrome(false);
-    const action = tapAction(pageX, Dimensions.get('window').width, tapModeRef.current);
+    const action = applyReadingDirection(
+      tapAction(pageX, Dimensions.get('window').width, tapModeRef.current),
+      rtlRef.current,
+    );
     if (action === 'next') engine.current?.next();
     else if (action === 'prev') engine.current?.prev();
     else setChrome(true);
@@ -250,6 +282,14 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
 
   // --- render ---------------------------------------------------------------------
   if (!book) return <Message theme={theme} text="Este libro ya no está en la biblioteca." />;
+  if (fileGone) {
+    return (
+      <Message
+        theme={theme}
+        text={`Archivo eliminado\n\n«${displayTextOr(book.title, book.fileName)}» ya no está en su carpeta: se movió o se eliminó del teléfono. Tu progreso y tus notas se conservan; si vuelves a ponerlo en una carpeta escaneada y escaneas de nuevo, podrás seguir leyendo.`}
+      />
+    );
+  }
   if (book.format === 'mobi') {
     return (
       <Message
@@ -274,6 +314,7 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
           theme={theme}
           typography={typography}
           initialHighlights={initialHighlights}
+          view={view}
           onPosition={onPosition}
           onToc={setToc}
           onSelection={setSelection}
@@ -294,7 +335,7 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
 
       <ReaderChrome
         visible={chrome && !selection}
-        title={book.title}
+        title={displayTextOr(book.title, book.fileName)}
         position={position}
         theme={theme}
         capabilities={caps}
@@ -318,6 +359,24 @@ export function ReaderScreen({ bookId }: { bookId: string }) {
             onChangeBrightness={setBrightness}
             tapMode={tapMode}
             onChangeTapMode={setTapMode}
+          />
+        }
+        viewPanel={
+          <ViewPanel
+            theme={theme}
+            mode={caps.viewModes}
+            view={view}
+            onChangeView={setView}
+            orientation={orientationPref}
+            onChangeOrientation={setOrientationPref}
+            onOpenOverview={
+              caps.overview
+                ? () => {
+                    setChrome(false);
+                    engine.current?.openOverview?.();
+                  }
+                : undefined
+            }
           />
         }
         sleepTimer={sleep.timer}
@@ -422,7 +481,10 @@ const Engine = memo(function Engine(props: ReaderEngineProps) {
     case 'txt':
       return <TxtReader {...props} />;
     case 'cbz':
-      return <CbzReader {...props} />;
+    case 'cbr':
+    case 'zip':
+    case 'images':
+      return <ComicReader {...props} />;
     default:
       return null;
   }

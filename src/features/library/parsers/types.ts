@@ -1,7 +1,9 @@
+import { type ImageType } from './byte-source.ts';
+
 export type ParsedCover = {
   bytes: Uint8Array;
   mediaType: string;
-  ext: 'jpg' | 'png' | 'gif' | 'webp';
+  ext: ImageType['ext'];
 };
 
 /** Resultado común de todos los parsers de formato. Todo es opcional: hay fallbacks. */

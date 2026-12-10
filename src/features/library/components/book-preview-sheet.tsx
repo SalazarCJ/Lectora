@@ -163,10 +163,13 @@ function SheetContent({ item, dark, onRead }: { item: LibraryItem; dark: boolean
       </View>
 
       {item.isMissing ? (
-        <Text className="mt-7 text-[15px] leading-[22px] text-ink-muted">
-          El archivo ya no está en las carpetas de este dispositivo. Vuelve a copiarlo ahí para seguir leyendo; tu
-          progreso se conserva.
-        </Text>
+        <View className="mt-7 gap-1 rounded-2xl bg-red-50 p-4 dark:bg-red-950/40" accessibilityLiveRegion="polite">
+          <Text className="text-[15px] font-semibold text-red-900 dark:text-red-200">Archivo eliminado</Text>
+          <Text className="text-[14px] leading-[20px] text-red-900/80 dark:text-red-200/80">
+            Se movió o se eliminó del teléfono, así que no se puede abrir. Si lo vuelves a poner en una carpeta
+            escaneada y escaneas de nuevo, recuperas tu progreso.
+          </Text>
+        </View>
       ) : (
         <Pressable
           onPress={() => onRead(item)}

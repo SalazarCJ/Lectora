@@ -1,4 +1,4 @@
-import { Share, Trash, X } from 'lucide-react-native';
+import { Share, StickyNote, Trash, X } from 'lucide-react-native';
 import { useState } from 'react';
 import { Alert, FlatList, Modal, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -180,9 +180,13 @@ function NotesList({ highlights, theme, onSelectAnnotation, onEditHighlight, onE
               </View>
             ) : null}
             {item.note ? (
-              <Text style={{ color: theme.text }} className="text-sm">
-                📝 {item.note}
-              </Text>
+              // Icono vectorial en vez de emoji: en Android antiguos el emoji podía salir como recuadro
+              <View className="flex-row items-start gap-1.5">
+                <StickyNote size={14} color={theme.muted} style={{ marginTop: 3 }} />
+                <Text style={{ color: theme.text }} className="flex-1 text-sm">
+                  {item.note}
+                </Text>
+              </View>
             ) : null}
             <Text style={{ color: theme.muted }} className="text-xs">
               Pág. {item.page ?? '—'} · mantén pulsado para editar

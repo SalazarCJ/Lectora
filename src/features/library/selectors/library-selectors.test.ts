@@ -111,6 +111,6 @@ describe('filtros, búsqueda y orden', () => {
   });
 
   it('contadores', () => {
-    assert.deepEqual(countByFilter(items), { all: 5, reading: 1, unread: 3, finished: 1, favorites: 1 });
+    assert.deepEqual(countByFilter(items), { all: 5, reading: 1, unread: 3, finished: 1, favorites: 1, comics: 0 });
   });
 });

@@ -3,9 +3,11 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { books, readingProgress } from '@/db/schema';
 
+import { LibraryCache } from './library-cache.service.ts';
+
 /**
- * Acciones del usuario sobre un libro desde la estantería. Todas marcan `dirty` y
- * `updated_at` para que el CloudSyncService (Paso 4) las suba con last-write-wins.
+ * Acciones del usuario sobre un libro desde la estantería o desde "Carpetas escaneadas".
+ * Ninguna toca el archivo original del almacenamiento.
  */
 export const BookActions = {
   async setFavorite(bookId: string, isFavorite: boolean) {
@@ -44,5 +46,29 @@ export const BookActions = {
       .update(readingProgress)
       .set({ percentage: 0, currentPage: 0, epubCfi: null, chapterHref: null, updatedAt: now, dirty: true })
       .where(eq(readingProgress.bookId, bookId));
+  },
+
+  /** Oculta el libro de la biblioteca. El archivo y el progreso se conservan. */
+  async hide(bookId: string) {
+    await db.update(books).set({ isHidden: true, updatedAt: Date.now() }).where(eq(books.id, bookId));
+  },
+
+  /** Vuelve a mostrarlo en la biblioteca. */
+  async unhide(bookId: string) {
+    await db.update(books).set({ isHidden: false, updatedAt: Date.now() }).where(eq(books.id, bookId));
+  },
+
+  /**
+   * Quita el libro de la app (registro, progreso, notas y caché). El archivo del teléfono no
+   * se toca; si sigue en una carpeta escaneada, volverá a aparecer en el próximo escaneo:
+   * para no verlo más, mejor ocultarlo.
+   */
+  async removeFromApp(bookIds: string[]) {
+    for (const id of bookIds) {
+      const book = await db.select().from(books).where(eq(books.id, id)).get();
+      if (!book) continue;
+      LibraryCache.purgeBook(book);
+      await db.delete(books).where(eq(books.id, id));
+    }
   },
 };
